@@ -89,6 +89,11 @@
       else out.notes.unshift('This may have to do with ' + list(fg) + '. The difference does not match exactly, so please check it.');
     }
     out.allGood = out.checks.every((c) => c.good);
+    /* paid less in any way is sad, right or more is a smile, and nothing to compare yet is calm */
+    out.empty = !sum.total;
+    const due = split ? sum.pay - 1 : stub.rate != null ? stub.hours * stub.rate - 0.1 : 0, own = sum.groups.map((g) => g.w);
+    const less = (!ok && diff > 0) || (stub.rate != null && own.length && stub.rate < Math.min(...own) - 0.005) || (stub.regular != null && ok && stub.regular < due);
+    out.mood = out.empty ? 'calm' : less ? 'sad' : 'smile';
     return out;
   };
 

@@ -58,3 +58,4 @@ label{display:block;font-size:15px;font-weight:600}input:not([type=radio]):not([
 textarea{display:block;width:100%;margin-top:4px;padding:10px 12px;border:1px solid #7f9a8d;border-radius:12px;background:#fff;color:#0c3029;font:inherit;font-weight:400;font-size:17px;resize:vertical;color-scheme:light}textarea:focus-visible{outline:3px solid #7fb6ff;outline-offset:2px}
 .notes{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;font-weight:400}
 .sheet .mid{max-height:min(60vh,calc(100dvh - 230px))}
+.pick{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:50px;margin-top:4px;padding:0 12px;border:1px solid #7f9a8d;border-radius:12px;background:#fff;color:#0c3029;font-size:17px;font-weight:700;text-align:left}.pick svg{transform:rotate(90deg)}.big svg{vertical-align:-6px;margin-right:8px}
