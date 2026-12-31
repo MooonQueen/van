@@ -4,7 +4,7 @@
   const $ = (id) => document.getElementById(id), app = $('app'), sheet = $('sheet'), I = Art.I;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  const fresh = () => ({ v: 1, rates: [], days: {}, stubs: {}, backup: null, wageSeen: '', setup: false });
+  const fresh = () => ({ v: 1, rates: [], days: {}, notes: {}, stubs: {}, backup: null, wageSeen: '', setup: false });
   let S = fresh(), today = L.todayISO(), V = { view: 'cal', sel: today, month: today.slice(0, 7), q: L.periodOf(today) }, F = null, memoryOnly = false, busy = 0, toastT, install = null, squeakN = 0;
   const trial = !!document.querySelector('meta[name=van-trial]'); // practice copy, where files cannot be saved
   const now = () => L.periodOf(today);
@@ -47,6 +47,10 @@
   };
   const shiftRow = (x, label) => `<button class="shift" data-act="edit" data-d="${x.d}" data-id="${esc(x.id)}"><span>${label}</span><strong>${L.hm(x.m)}${I.r}</strong></button>`;
   const shiftTime = (x) => x.s ? `${x.s} to ${x.e}` : 'Total hours';
+  const shiftTags = (x) => (x.f ? ', ' + FORGOT[x.f.k] : '') + (x.photo ? ', photo saved' : '');
+  const FORGOT = { in: 'forgot to clock in', out: 'forgot to clock out' };
+  const pen = I.pen.replace('<svg', '<svg class="tiny"');
+  const noteRow = (d, label) => `<button class="shift" data-act="note" data-d="${d}"><span class="notes">${label}${S.notes[d] ? esc(S.notes[d]) : 'Add a note for this day'}</span><strong>${I.pen}</strong></button>`;
   const firstQ = () => { const d = Object.keys(S.days).filter((k) => S.days[k].length).sort()[0], s = Object.keys(S.stubs).map(Number); return Math.min(now(), d ? L.periodOf(d) : now(), ...s); };
   const pickQ = (id, q, min) => { let o = ''; for (let i = now(); i >= Math.min(min, q, now() - 8); i--) o += `<option value="${i}"${i === q ? ' selected' : ''}>${L.rangeText(i)}, ${L.periodEnd(i).slice(0, 4)}</option>`; return `<select id="${id}" data-act="pickq">${o}</select>`; };
 
@@ -61,13 +65,13 @@
       for (let w = w0; w <= end; w += 7) {
         const q = L.periodOf(L.toISO(w));
         if (q !== q0) { const t = q === P ? s.total : sum(q).total; html += (q0 === null ? '' : '</div></div>') + `<div class="block${q === P ? ' on' : ''}"><button class="lab" data-act="summary" data-q="${q}" aria-label="Summary of ${L.rangeText(q)}${t ? ', ' + L.hm(t) : ''}"><span>${L.rangeText(q)}</span><span>${t ? L.hm(t) : ''}${I.r}</span></button><div class="g7">`; q0 = q; }
-        for (let i = w; i < w + 7; i++) { const d = L.toISO(i), t = L.dayMins(S.days, d); html += `<button class="day${t ? ' w' : ''}${d === today ? ' today' : ''}${d === V.sel ? ' sel' : ''}${d.slice(0, 7) !== V.month ? ' out' : ''}" data-act="day" data-d="${d}"${d === V.sel ? ' aria-pressed="true"' : ''} aria-label="${L.fmtDate(d, { weekday: 'long', month: 'long', day: 'numeric' })}${d === today ? ', today' : ''}, ${t ? L.hm(t) : 'no hours'}"><b>${+d.slice(8)}</b><span>${t ? L.hmShort(t) : ''}</span></button>`; }
+        for (let i = w; i < w + 7; i++) { const d = L.toISO(i), t = L.dayMins(S.days, d), fg = (S.days[d] || []).find((x) => x.f), nt = S.notes[d]; html += `<button class="day${t ? ' w' : ''}${d === today ? ' today' : ''}${d === V.sel ? ' sel' : ''}${d.slice(0, 7) !== V.month ? ' out' : ''}" data-act="day" data-d="${d}"${d === V.sel ? ' aria-pressed="true"' : ''} aria-label="${L.fmtDate(d, { weekday: 'long', month: 'long', day: 'numeric' })}${d === today ? ', today' : ''}, ${t ? L.hm(t) : 'no hours'}${fg ? ', ' + FORGOT[fg.f.k] : ''}${nt ? ', has a note' : ''}">${fg || nt ? `<i class="mk">${fg ? '<em>!</em>' : ''}${nt ? pen : ''}</i>` : ''}<b>${+d.slice(8)}</b><span>${t ? L.hmShort(t) : ''}</span></button>`; }
       }
       const day = S.days[V.sel] || [], t = L.dayMins(S.days, V.sel);
       return `<div class="hero cal">${Art.rays}<div class="in"><h1>Van</h1><div class="when">${L.rangeText(P)}</div><div class="tot">${L.hm(s.total)}</div><button class="link" data-act="period" data-q="${P}" aria-label="Open this pay period, ${L.money(s.pay)}">${L.money(s.pay)}${I.r}</button></div>${Art.heroCup(s.total / 60 / 50)}</div>
 ${backupCard()}${wageCard()}<div class="month"><button class="ib" data-act="month" data-n="-1" aria-label="Previous month">${I.l}</button><h2 aria-live="polite">${L.fmtDate(a, { month: 'long', year: 'numeric' })}</h2>${V.sel !== today || V.month !== today.slice(0, 7) ? '<button class="chip" data-act="today">Today</button>' : ''}<button class="ib" data-act="month" data-n="1" aria-label="Next month" style="transform:scale(1.1)">${I.r}</button></div>
 <div class="wk g7" aria-hidden="true">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div><div class="blocks">${html}</div></div></div>
-<section class="dayp"><div class="row"><h2>${V.sel === today ? 'Today, ' : ''}${L.fmtDate(V.sel, { weekday: 'short', month: 'short', day: 'numeric' })}</h2><span class="st">${t ? L.hm(t) + ' saved' : 'No hours yet'}</span></div>${three('r', 'Type hours')}${day.map((x) => shiftRow(Object.assign({ d: V.sel }, x), shiftTime(x) + (x.photo ? ', photo saved' : ''))).join('')}<p style="text-align:center;margin-top:18px"><button class="link" data-act="go" data-v="settings">${I.gear}&nbsp;Backup and settings</button></p></section>${nav('cal')}`;
+<section class="dayp"><div class="row"><h2>${V.sel === today ? 'Today, ' : ''}${L.fmtDate(V.sel, { weekday: 'short', month: 'short', day: 'numeric' })}</h2><span class="st">${t ? L.hm(t) + ' saved' : 'No hours yet'}</span></div>${three('r', 'Type hours')}${day.map((x) => shiftRow(Object.assign({ d: V.sel }, x), shiftTime(x) + shiftTags(x))).join('')}${noteRow(V.sel, S.notes[V.sel] ? '<b>Note:</b> ' : '')}<p style="text-align:center;margin-top:18px"><button class="link" data-act="go" data-v="settings">${I.gear}&nbsp;Backup and settings</button></p></section>${nav('cal')}`;
     },
     hist: () => {
       let html = '', yr = '';
@@ -79,7 +83,7 @@ ${backupCard()}${wageCard()}<div class="month"><button class="ib" data-act="mont
       return `<div class="hero" style="padding:calc(10px + var(--t)) 8px 18px"><div class="top" style="gap:0"><button class="ib" data-act="period" data-q="${q - 1}" aria-label="Previous pay period">${I.l}</button><h1 style="flex:1;text-align:center;font-size:20px">${L.rangeText(q)}</h1><button class="ib" data-act="period" data-q="${q + 1}" aria-label="Next pay period">${I.r}</button></div><div style="text-align:center"><div style="font-size:42px;font-weight:700;line-height:1.25">${L.hm(s.total)}</div><div style="font-weight:600">${(s.total / 60).toFixed(2)} hours, ${L.money(s.pay)}</div></div>${Art.mouse(st[1] === 'bad' ? 'sad' : 'sit', 56, 'right:20px;bottom:0')}</div>
 <div class="pad"><div class="card row" style="align-items:center"><div><div class="small">Paycheck</div><b class="${st[1]}">${st[0]}</b></div>${stub ? `<button class="plain" data-act="match" data-q="${q}">See the check</button>` : q <= now() ? `<button class="plain" data-act="addpay" data-q="${q}">Add paycheck</button>` : ''}</div>
 ${s.groups.length > 1 ? `<div class="card"><b>Your wage changed in this period</b>${s.groups.map((g) => `<div class="row small" style="line-height:28px"><span>${L.hm(g.m)} at ${L.money(g.w)}</span><b>${L.money(g.m / 60 * g.w)}</b></div>`).join('')}</div>` : ''}
-<h2 style="font-size:18px;margin:16px 0 4px">Shifts</h2>${s.shifts.length ? s.shifts.map((x) => shiftRow(x, `${L.fmtDate(x.d, { weekday: 'long', month: 'short', day: 'numeric' })}<br><span class="muted">${shiftTime(x)}${x.photo ? ', photo saved' : ''}</span>`)).join('') : '<p>No hours in this pay period.</p>'}<p style="margin-top:8px"><button class="link" data-act="opencal" data-q="${q}">Open in calendar${I.r}</button></p></div>${nav('hist')}`;
+<h2 style="font-size:18px;margin:16px 0 4px">Shifts</h2>${s.shifts.length ? s.shifts.map((x) => shiftRow(x, `${L.fmtDate(x.d, { weekday: 'long', month: 'short', day: 'numeric' })}<br><span class="muted">${shiftTime(x)}${shiftTags(x)}</span>`)).join('') : '<p>No hours in this pay period.</p>'}${(() => { const n = L.periodDays(q).filter((d) => S.notes[d]); return n.length ? '<h2 style="font-size:18px;margin:20px 0 4px">Notes</h2>' + n.map((d) => noteRow(d, `<b>${L.fmtDate(d, { weekday: 'long', month: 'short', day: 'numeric' })}</b><br>`)).join('') : ''; })()}<p style="margin-top:8px"><button class="link" data-act="opencal" data-q="${q}">Open in calendar${I.r}</button></p></div>${nav('hist')}`;
     },
     pay: () => {
       const q = V.q, s = sum(q), stub = S.stubs[q], w = L.rateOn(S.rates, 'w', today);
@@ -99,7 +103,7 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
 <section class="card"><h2>Put Van on your home screen</h2><p class="small" style="margin-top:4px">Do this once. It opens like an app, and your phone is less likely to clear your hours. If you already added hours in the browser, back up first, then restore the file in the new icon.</p>${install ? '<button class="big gap" style="background:var(--hero);color:#fff" data-act="install">Add to home screen</button>' : ''}<ol class="steps"><li><b>iPhone:</b> in Safari, tap Share, then Add to Home Screen.</li><li><b>Android:</b> in Chrome, tap the three dots, then Add to Home screen.</li></ol></section>
 <section class="card"><h2>Privacy</h2><p class="small" style="margin-top:4px">Photos are read on this phone. Van has no accounts and sends your hours, pay and photos nowhere. Nobody else can see them, including the person who shared Van with you.</p><p><button class="plain danger" data-act="erase" style="color:var(--red)">Erase everything on this phone</button></p></section><p class="muted gap">Van is a personal project, not made or approved by any employer. Its numbers help you check your pay, and are not legal advice.</p></div>`,
     receipt: () => {
-      return `<div class="hero" style="padding-bottom:16px">${head('Check your receipt', 'cancel')}</div><div class="pad">${photoBox('Your receipt photo', 'r')}<p class="msg" id="rmsg"></p><div class="two"><label class="full">Date<input type="date" id="fd" value="${esc(F.d)}"></label>${hmFields(F.m)}</div>${F.s && F.e ? `<p class="muted" style="margin-top:10px">Times on the receipt: ${esc(F.s)} to ${esc(F.e)}</p>` : ''}<p class="err" id="ferr" style="color:#ffb9ae"></p><div class="two"><button class="ghost" data-act="cancel">Cancel</button><button class="big" data-act="saver">Save</button></div></div>`;
+      return `<div class="hero" style="padding-bottom:16px">${head('Check your receipt', 'cancel')}</div><div class="pad">${photoBox('Your receipt photo', 'r')}<p class="msg" id="rmsg"></p><div class="two"><label class="full">Date<input type="date" id="fd" value="${esc(F.d)}"></label>${hmFields(F.m)}</div>${F.s && F.e ? `<p class="muted" style="margin-top:10px">Times on the receipt: ${esc(F.s)} to ${esc(F.e)}</p>` : ''}<div id="fgw" class="card" style="margin-top:14px"></div><p class="err" id="ferr" style="color:#ffb9ae"></p><div class="two"><button class="ghost" data-act="cancel">Cancel</button><button class="big" data-act="saver">Save</button></div></div>`;
     },
     stub: () => {
       const f = [['hours', 'Wage hours'], ['rate', 'Rate per hour'], ['regular', 'Regular earning'], ['overtime', 'Overtime earning'], ['tip', 'Tip'], ['holiday', 'Holiday paid'], ['gross', 'Total gross']];
@@ -115,7 +119,7 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
   const render = (keep) => {
     if (!S.setup) V.view = 'setup'; const y = scrollY;
     app.innerHTML = (trial ? '<p class="try">Practice copy. Please don\'t keep real hours here.</p>' : '') + views[V.view](); app.className = document.querySelector('nav') ? '' : 'bare';
-    if (V.view === 'receipt') tickReceipt(); scrollTo(0, keep ? y : 0);
+    if (V.view === 'receipt') { $('fgw').innerHTML = forgotBox(); tickReceipt(); } scrollTo(0, keep ? y : 0);
   };
   const go = (v, x) => { $('toast').textContent = ''; if (F && F.url && v !== 'receipt' && v !== 'stub') { URL.revokeObjectURL(F.url); F = null; } V = Object.assign({}, V, x, { view: v }); try { history.pushState(V, ''); } catch (e) { /* framed */ } render(); };
   addEventListener('popstate', (e) => { busy++; closeSheet(); if (e.state && views[e.state.view]) { V = e.state; if ((V.view === 'receipt' || V.view === 'stub') && !F) V.view = 'cal'; } render(); });
@@ -127,14 +131,36 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
   let answer = null;
   const ask = (t, text, yes, red) => new Promise((ok) => { openSheet(`<h2 style="padding:0">${esc(t)}</h2><p style="margin-bottom:16px">${esc(text)}</p><div class="two"><button class="ghost" data-act="no">Cancel</button><button class="big${red ? ' red' : ''}" data-act="yes">${esc(yes)}</button></div>`); answer = (v) => { answer = null; closeSheet(); ok(v); }; });
   const summary = (q) => {
-    const s = sum(q), n = q === now(), w = L.rateOn(S.rates, 'w', n ? today : L.periodEnd(q)), one = s.groups.length < 2, st = status(q);
-    openSheet(`${Art.mouse('peek', 58, 'right:28px;top:-43px')}<h2>${L.rangeText(q)}</h2><p class="small" style="margin:-8px 0 12px">${n ? 'Your current pay period' : q > now() ? 'This pay period has not started yet' : 'Finished pay period'}</p>${s.total ? `<p>${n ? 'Up to now, you have worked' : 'You worked'}</p><p class="sum">${L.hm(s.total)}</p><p>and ${n ? 'you have earned' : 'you earned'}</p><p class="sum">${L.money(s.pay)}</p>${one ? `<p>with your hourly wage of <b>${L.money(s.groups[0].w)}</b>.</p>` : `<p>Your wage changed during these two weeks:</p>${s.groups.map((g) => `<div class="row"><span>${L.hm(g.m)} at ${L.money(g.w)}</span><b>${L.money(g.m / 60 * g.w)}</b></div>`).join('')}`}<p class="small" style="margin-top:8px">Before tips and deductions.${q < now() || S.stubs[q] ? ' Paycheck: ' + st[0].toLowerCase() + '.' : ''}</p>` : `<p>No hours saved ${n ? 'yet' : 'in these two weeks'}. ${w == null ? '' : 'Your hourly wage is ' + L.money(w) + '.'}</p>`}<div class="two" style="margin-top:18px"><button class="ghost" data-act="close">Close</button><button class="big" data-act="allshifts" data-q="${q}">See my shifts</button></div>`);
+    const s = sum(q), n = q === now(), w = L.rateOn(S.rates, 'w', n ? today : L.periodEnd(q)), one = s.groups.length < 2, st = status(q), tell = s.shifts.filter((x) => x.f);
+    openSheet(`${Art.mouse('peek', 58, 'right:28px;top:-43px')}<h2>${L.rangeText(q)}</h2><div class="scroll"><p class="small" style="margin:-8px 0 12px">${n ? 'Your current pay period' : q > now() ? 'This pay period has not started yet' : 'Finished pay period'}</p>${s.total ? `<p>${n ? 'Up to now, you have worked' : 'You worked'}</p><p class="sum">${L.hm(s.total)}</p><p>and ${n ? 'you have earned' : 'you earned'}</p><p class="sum">${L.money(s.pay)}</p>${one ? `<p>with your hourly wage of <b>${L.money(s.groups[0].w)}</b>.</p>` : `<p>Your wage changed during these two weeks:</p>${s.groups.map((g) => `<div class="row"><span>${L.hm(g.m)} at ${L.money(g.w)}</span><b>${L.money(g.m / 60 * g.w)}</b></div>`).join('')}`}<p class="small" style="margin-top:8px">Before tips and deductions.${q < now() || S.stubs[q] ? ' Paycheck: ' + st[0].toLowerCase() + '.' : ''}</p>` : `<p>No hours saved ${n ? 'yet' : 'in these two weeks'}. ${w == null ? '' : 'Your hourly wage is ' + L.money(w) + '.'}</p>`}${tell.length ? `<div class="tell"><b>Tell your manager</b>${tell.map((x) => `<p style="font-weight:400;margin-top:4px">${L.fmtDate(x.d, { weekday: 'long', month: 'short', day: 'numeric' })}: ${FORGOT[x.f.k]}. You worked ${L.hm(x.m)}${x.f.c == null ? '' : ', the clock says ' + L.hm(x.f.c)}.</p>`).join('')}<button class="plain" data-act="tellboss" data-q="${q}">Send this to my manager</button></div>` : ''}<div class="two" style="margin-top:18px"><button class="ghost" data-act="close">Close</button><button class="big" data-act="allshifts" data-q="${q}">See my shifts</button></div></div>`);
   };
+  /* a ready message about forgotten clock times; the person chooses who gets it */
+  const tellBoss = async (q) => {
+    const l = sum(q).shifts.filter((x) => x.f), text = 'Hi! ' + l.map((x) => `On ${L.fmtDate(x.d, { weekday: 'long', month: 'long', day: 'numeric' })}, I ${FORGOT[x.f.k]}. I worked ${L.hm(x.m)}${x.f.c == null ? '' : `, but the clock shows ${L.hm(x.f.c)}`}.`).join(' ') + ` Could you please correct ${l.length > 1 ? 'these' : 'it'}? Thank you!`;
+    if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(text); toast('Message copied. Paste it in your chat with your manager.'); } catch (e) { toast('Your phone did not allow copying.'); }
+  };
+  const noteSheet = (d) => {
+    E = { d, note: true }; const n = S.notes[d];
+    openSheet(`${Art.mouse('peek', 58, 'right:28px;top:-43px')}<h2>${L.fmtDate(d, { weekday: 'long', month: 'short', day: 'numeric' })}</h2><label>My note<textarea id="nt" rows="4" maxlength="500" placeholder="Only you can see this">${esc(n)}</textarea></label><p class="err" id="ferr"></p><div class="two"><button class="ghost" data-act="close">Cancel</button><button class="big" data-act="saven">Save note</button></div>${n ? '<button class="plain danger" style="width:100%;margin-top:6px" data-act="deln">Delete this note</button>' : ''}`);
+  };
+  const putNote = (s, d, t) => { t = t.trim(); if (t) s.notes[d] = t; else delete s.notes[d]; };
+  /* forgot to clock in or out: the hours above stay the real ones, the clock's own total is kept beside them */
+  const holder = () => $('sv1') ? E : F;
+  const forgotBox = () => {
+    const f = holder().f; return `<div id="fg">${f ? `<b>What did you forget?</b><div class="two seg" style="margin-top:6px">${['in', 'out'].map((k) => `<button data-act="forgot" data-k="${k}"${f.k === k ? ' class="on"' : ''} aria-pressed="${f.k === k}">${k === 'in' ? 'To clock in' : 'To clock out'}</button>`).join('')}</div><p style="margin:12px 0 4px"><b>What does the clock say?</b> <span class="small">(optional, can be 0)</span></p><div class="two"><label>Hours<input id="ch" class="hm" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="--" value="${f.c == null ? '' : pad2(Math.floor(f.c / 60))}"></label><label>Minutes<input id="cm" class="hm" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="--" value="${f.c == null ? '' : pad2(f.c % 60)}"></label></div><p class="tell" id="fgt" role="status"></p><button class="plain" data-act="forgot" data-k="">I didn't forget</button>` : '<button class="ghost" data-act="forgot" data-k="in">I forgot to clock in or out</button>'}</div>`;
+  };
+  const tickForgot = () => {
+    const f = holder().f; if (!f || !$('ch')) return true; const a = $('ch').value, b = $('cm').value, m = typed(); f.c = a || b ? +a * 60 + +b : null;
+    $('fgt').textContent = f.c == null || !m ? 'At the top, enter the hours you really worked. Van always counts those.' : f.c === m ? 'Now change the hours at the top to what you really worked.' : f.c < m ? `The clock is missing ${L.hm(m - f.c)}. Van counts your real ${L.hm(m)}.` : `The clock shows ${L.hm(f.c - m)} too much. Van counts your real ${L.hm(m)}.`;
+    return +b < 60 && (f.c == null || f.c <= 1440);
+  };
+  const cleanForgot = (f) => f && FORGOT[f.k] ? { k: f.k, c: Number.isInteger(f.c) && f.c >= 0 && f.c <= 1440 ? f.c : null } : null;
   let E = null; // shift or rate being edited
   const typeSheet = (d, id) => {
-    const x = id && (S.days[d] || []).find((i) => i.id === id); E = { d, id: x ? id : null, photo: x && x.photo, s: x && x.s, e: x && x.e };
-    openSheet(`${Art.mouse('peek', 58, 'right:28px;top:-43px')}<h2>${L.fmtDate(d, { weekday: 'long', month: 'short', day: 'numeric' })}</h2><div class="scroll"><p style="margin-bottom:8px">How long did you work?</p><div class="two">${hmFields(x ? x.m : null)}</div>${x && x.s ? `<p class="small" style="margin-top:8px">Saved from ${x.s} to ${x.e}</p>` : ''}${x ? `<label>Date<input type="date" id="td" value="${d}"></label>` : ''}${memoryOnly ? '' : '<div id="simg" style="margin-top:14px"></div>'}<p class="err" id="ferr"></p><div class="two"><button class="ghost" data-act="close">Cancel</button><button class="big" data-act="saves" id="sv1">Save</button></div>${x ? '<button class="plain danger" style="width:100%;margin-top:6px" data-act="del">Remove this shift</button>' : ''}</div>`);
-    tickType(); showProof(); const e = E;
+    const x = id && (S.days[d] || []).find((i) => i.id === id); E = { d, id: x ? id : null, f: x ? cleanForgot(x.f) : null, photo: x && x.photo, s: x && x.s, e: x && x.e };
+    openSheet(`${Art.mouse('peek', 58, 'right:28px;top:-43px')}<h2>${L.fmtDate(d, { weekday: 'long', month: 'short', day: 'numeric' })}</h2><div class="scroll mid"><p style="margin-bottom:8px">How long did you work?</p><div class="two">${hmFields(x ? x.m : null)}</div>${x && x.s ? `<p class="small" style="margin-top:8px">Saved from ${x.s} to ${x.e}</p>` : ''}${x ? `<label>Date<input type="date" id="td" value="${d}"></label>` : ''}<div id="fgw" style="margin-top:14px"></div><label style="margin-top:14px">Note for this day <span class="small">(optional)</span><textarea id="nt" rows="2" maxlength="500" placeholder="Only you can see this">${esc(S.notes[d])}</textarea></label>${memoryOnly ? '' : '<div id="simg" style="margin-top:14px"></div>'}</div><p class="err" id="ferr"></p><div class="two"><button class="ghost" data-act="close">Cancel</button><button class="big" data-act="saves" id="sv1">Save</button></div>${x ? '<button class="plain danger" style="width:100%;margin-top:6px" data-act="del">Remove this shift</button>' : ''}`);
+    $('fgw').innerHTML = forgotBox(); tickType(); showProof(); const e = E;
     if (E.photo && !memoryOnly) Store.photo(E.photo).then((p) => { if (p && E === e && !e.touched) { e.shown = p; showProof(); } }).catch(() => {});
   };
   /* a photo kept as proof: it is saved with the shift and never read */
@@ -143,8 +169,9 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
     b.innerHTML = p ? `<b>Photo proof</b><button data-act="zoom" aria-label="Make the photo bigger or smaller" style="display:block;width:100%;margin-top:6px"><img class="shot" alt="Photo proof for this shift" style="margin:0"></button><div class="two" style="margin-top:8px"><button class="ghost" data-act="${E.cam ? 'a-cam' : 'a-up'}">${E.cam ? 'Take it again' : 'Choose another'}</button><button class="ghost del" data-act="a-off">Delete photo</button></div>` : '<b>Add a photo as proof</b> <span class="small">(optional)</span><div class="two" style="margin-top:6px"><button class="ghost" data-act="a-cam">Take photo</button><button class="ghost" data-act="a-up">Gallery</button></div>';
     if (p) { const u = URL.createObjectURL(new Blob([p.buf], { type: p.type })), i = b.querySelector('img'); i.onload = () => URL.revokeObjectURL(u); i.src = u; }
   };
-  const gotProof = async (file, cam) => {
-    const e = E; let p; err('');
+  const gotProof = (file, cam) => { const e = E; return e.load = addProof(e, file, cam); };
+  const addProof = async (e, file, cam) => {
+    let p; err('');
     try { const b = await Reader.shrink(file); p = { type: b.type, buf: await b.arrayBuffer() }; } catch (x) { if (E === e && $('ferr')) err("That file isn't a photo I can open."); return; }
     if (E !== e || !$('simg')) return; e.touched = true; e.cam = cam; e.shown = e.add = p; showProof();
   };
@@ -154,7 +181,7 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
   const typed = () => { const h = +$('th').value, m = +$('tm').value; return m < 60 ? h * 60 + m : null; };
   const badTime = (m) => m === null ? 'Minutes go from 00 to 59.' : !m ? 'Please enter how long you worked.' : m > 1440 ? 'One day has only 24 hours.' : '';
   const zero = () => E.id && typed() === 0;
-  const tickType = () => { const m = typed(), b = $('sv1'); b.textContent = zero() ? 'Remove this shift' : m ? 'Save ' + L.hm(m) : 'Save'; b.classList.toggle('red', !!zero()); };
+  const tickType = () => { const m = typed(), b = $('sv1'); b.textContent = zero() ? 'Remove this shift' : m ? 'Save ' + L.hm(m) : 'Save'; b.classList.toggle('red', !!zero()); tickForgot(); };
   /* remove a shift, with a few seconds to change your mind. Its photo is deleted for good only after that. */
   const removeShift = async () => {
     const e = E, x = (S.days[e.d] || []).find((o) => o.id === e.id); if (!x || !(await change((s) => drop(s, e.d, e.id)))) return;
@@ -177,7 +204,7 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
   const put = (st, d, x) => { st.days[d] = (st.days[d] || []).filter((o) => o.id !== x.id).concat([x]).sort((a, b) => ((a.s || '') < (b.s || '') ? -1 : 1)); };
   const drop = (st, d, id) => { st.days[d] = (st.days[d] || []).filter((o) => o.id !== id); if (!st.days[d].length) delete st.days[d]; };
   const tickReceipt = () => {
-    const d = $('fd').value, m = typed(), r = F.r, b = document.querySelector('[data-act=saver]'), t = L.between(F.s, F.e); F.d = d; F.m = m;
+    const d = $('fd').value, m = typed(), r = F.r, b = document.querySelector('[data-act=saver]'), t = L.between(F.s, F.e); F.d = d; F.m = m; tickForgot();
     b.textContent = 'Save' + (m ? ' ' + L.hm(m) : '') + (L.validISO(d) ? ' to ' + L.fmtDate(d, { month: 'short', day: 'numeric' }) : '');
     const same = F.s && (S.days[d] || []).find((x) => x.s === F.s && x.e === F.e), other = L.dayMins(S.days, d);
     $('rmsg').textContent = !r.found ? "I couldn't read this one clearly. Please type the date and the total from your receipt." : r.total && t && r.total !== t ? `The total on the receipt looks like ${L.hm(r.total)}, but its times make ${L.hm(t)}. Please check it.` : r.total && t ? 'This is what I read, and it matches the receipt total. Fix anything that looks wrong.' : 'This is what I read. Please check it against your receipt.';
@@ -231,11 +258,12 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
   const restore = async (file) => {
     let o; try { o = JSON.parse(await file.text()); } catch (e) { o = null; }
     if (!L.checkBackup(o)) return toast("That isn't a Van backup file.");
-    const n = Object.values(o.state.days).reduce((t, d) => t + d.length, 0), has = Object.keys(S.days).length;
+    const n = Object.values(o.state.days).reduce((t, d) => t + d.length, 0), has = Object.keys(S.days).length + Object.keys(S.notes).length;
     if (!(await ask('Restore this backup?', `It has ${n} shift${n === 1 ? '' : 's'}, saved on ${L.validISO(o.made) ? L.fmtDate(o.made, { month: 'long', day: 'numeric', year: 'numeric' }) : 'an unknown date'}.${has ? ' It will replace everything in Van on this phone.' : ''}`, 'Restore', !!has))) return;
     try {
       const st = Object.assign(fresh(), { rates: o.state.rates.filter((r) => r.k === 'w').map((r) => ({ k: r.k, v: r.v, d: r.d })), wageSeen: String(o.state.wageSeen || ''), setup: true, backup: { day: L.validISO(o.made) && o.made <= today ? o.made : today, at: Date.now() } });
-      Object.keys(o.state.days).forEach((d) => { if (o.state.days[d].length) st.days[d] = o.state.days[d].map((x) => ({ id: x.id, s: x.s, e: x.e, m: x.m, photo: typeof x.photo === 'string' ? x.photo : null })); });
+      Object.keys(o.state.days).forEach((d) => { if (o.state.days[d].length) st.days[d] = o.state.days[d].map((x) => ({ id: x.id, s: x.s, e: x.e, m: x.m, photo: typeof x.photo === 'string' ? x.photo : null, f: cleanForgot(x.f) })); });
+      Object.keys(o.state.notes || {}).forEach((d) => { if (L.validISO(d) && typeof o.state.notes[d] === 'string') putNote(st, d, o.state.notes[d].slice(0, 500)); });
       Object.keys(o.state.stubs || {}).forEach((q) => { const s = o.state.stubs[q], v = blank(); if (!/^-?\d+$/.test(q) || !s || typeof s.hours !== 'number') return; Object.keys(v).forEach((k) => { if (typeof s[k] === 'number' && isFinite(s[k])) v[k] = s[k]; }); st.stubs[q] = Object.assign(v, { at: Number(s.at) || 0 }); });
       const ph = (Array.isArray(o.photos) ? o.photos : []).filter((p) => p && typeof p.id === 'string' && typeof p.b64 === 'string').map((p) => ({ id: p.id, data: { type: 'image/jpeg', buf: unb64(p.b64) } }));
       if (!memoryOnly) await Store.replace(st, ph); S = st; V = { view: 'cal', sel: today, month: today.slice(0, 7), q: now() }; render(); toast('Restored ' + n + ' shift' + (n === 1 ? '' : 's') + '.');
@@ -256,19 +284,27 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
     editp: () => typeStub(V.q, S.stubs[V.q], 'Change any number, then compare again.'), edit: (b) => typeSheet(b.dataset.d, b.dataset.id), stop: () => { busy++; closeSheet(); }, close: closeSheet, yes: () => answer && answer(true), no: () => answer && answer(false),
     rate: (b) => rateSheet(b.dataset.i === undefined ? -1 : +b.dataset.i),
     setup: async () => { const w = L.num($('sw').value); if (!goodRate(w)) { $('serr').textContent = 'Please enter your hourly wage, like 17.25.'; return; } if (await change((s) => { s.rates = [{ k: 'w', v: w, d: '2026-01-01' }]; s.setup = true; })) { try { navigator.storage.persist(); } catch (e) { /* fine */ } V.view = 'cal'; render(); } },
+    note: (b) => noteSheet(b.dataset.d), tellboss: (b) => tellBoss(+b.dataset.q),
+    saven: async () => { const d = E.d, t = $('nt').value; if (await change((s) => putNote(s, d, t))) { closeSheet(); render(true); toast(t.trim() ? 'Note saved.' : 'Note deleted.'); } },
+    deln: async () => { const d = E.d, t = S.notes[d]; if (await change((s) => putNote(s, d, ''))) { closeSheet(); render(true); toast('Note deleted.', async () => { if (await change((s) => putNote(s, d, t))) { render(true); toast('Note is back.'); } }); } },
+    forgot: (b) => { const h = holder(), k = b.dataset.k; h.f = !k ? null : { k, c: h.f ? h.f.c : L.between(h.s, h.e) || (h.r && h.r.total) || null }; $('fgw').innerHTML = forgotBox(); if ($('sv1')) tickType(); else tickReceipt(); const n = $('fgw').querySelector(k ? '.on' : 'button'); if (n) n.focus({ preventScroll: true }); },
     'a-cam': () => open('cam', gotProof), 'a-up': () => open('gal', gotProof), 'a-off': () => { E.touched = true; E.shown = E.add = null; showProof(); }, zoom: (b) => b.firstChild.classList.toggle('full-shot'),
     saves: async () => {
-      if (zero()) return removeShift();
+      if (E.load) await E.load; // a photo still being prepared
+      const nt = $('nt').value, said = nt.trim() !== (S.notes[E.d] || ''), nd = $('td') && L.validISO($('td').value) ? $('td').value : E.d;
+      if (zero()) { if (said) await change((s) => putNote(s, nd, nt)); return removeShift(); }
+      if (!E.id && typed() === 0 && said && !E.f && !E.add) { if (await change((s) => putNote(s, nd, nt))) { closeSheet(); render(true); toast('Note saved.'); } return; }
+      if (!tickForgot()) return err('Please check the clock hours. Minutes go from 00 to 59.');
       const m = typed(), d = $('td') ? $('td').value : E.d, bad = badTime(m); if (bad) return err(bad); if (!L.validISO(d)) return err('Please choose a date.');
-      const e = E, keep = e.s && L.between(e.s, e.e) === m, x = { id: e.id || uid(), s: keep ? e.s : null, e: keep ? e.e : null, m, photo: e.photo || null }, old = e.touched ? e.photo : null;
+      const e = E, keep = e.s && L.between(e.s, e.e) === m, x = { id: e.id || uid(), s: keep ? e.s : null, e: keep ? e.e : null, m, photo: e.photo || null, f: e.f || null }, old = e.touched ? e.photo : null;
       if (e.touched) x.photo = e.add ? uid() : null;
-      if (await change((s) => { if (e.id) drop(s, e.d, e.id); put(s, d, x); }, e.add ? { id: x.photo, data: e.add } : null)) { if (old) Store.dropPhoto(old).catch(() => {}); if (V.view === 'cal') { V.sel = d; V.month = d.slice(0, 7); } closeSheet(); render(true); toast('Saved ' + L.hm(m) + '.'); }
+      if (await change((s) => { if (e.id) drop(s, e.d, e.id); put(s, d, x); if (said) putNote(s, d, nt); }, e.add ? { id: x.photo, data: e.add } : null)) { if (old) Store.dropPhoto(old).catch(() => {}); if (V.view === 'cal') { V.sel = d; V.month = d.slice(0, 7); } closeSheet(); render(true); toast('Saved ' + L.hm(m) + '.'); }
     },
     del: removeShift,
     saver: async () => {
-      const m = typed(), bad = badTime(m), keep = F.s && L.between(F.s, F.e) === m; if (!L.validISO(F.d)) return err('Please choose the date.'); if (bad) return err(bad);
+      const m = typed(), bad = badTime(m), keep = F.s && L.between(F.s, F.e) === m; if (!L.validISO(F.d)) return err('Please choose the date.'); if (bad) return err(bad); if (!tickForgot()) return err('Please check the clock hours. Minutes go from 00 to 59.');
       const same = F.s && (S.days[F.d] || []).find((x) => x.s === F.s && x.e === F.e), pid = F.data && !memoryOnly ? uid() : null, d = F.d, old = same && same.photo;
-      if (await change((s) => put(s, d, { id: same ? same.id : uid(), s: keep ? F.s : null, e: keep ? F.e : null, m, photo: pid || old || null }), pid ? { id: pid, data: F.data } : null)) { if (pid && old) Store.dropPhoto(old).catch(() => {}); go('cal', { sel: d, month: d.slice(0, 7) }); toast('Saved ' + L.hm(m) + '.'); }
+      if (await change((s) => put(s, d, { id: same ? same.id : uid(), s: keep ? F.s : null, e: keep ? F.e : null, m, photo: pid || old || null, f: F.f || null }), pid ? { id: pid, data: F.data } : null)) { if (pid && old) Store.dropPhoto(old).catch(() => {}); go('cal', { sel: d, month: d.slice(0, 7) }); toast('Saved ' + L.hm(m) + '.'); }
     },
     savep: async () => {
       const v = {}; for (const k of Object.keys(blank())) { const t = $('f-' + k).value.trim(), n = L.num(t); if (t && n === null) { $('f-' + k).focus(); return err('One of the numbers has a typo. Please check it.'); } v[k] = n; }
@@ -293,10 +329,10 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
   let working = false;
   document.addEventListener('click', async (e) => {
     const b = e.target.closest('[data-act]'); if (!b) { if (e.target === sheet && !$('bar')) { if (answer) answer(false); else closeSheet(); } return; } if (b.tagName === 'SELECT') return;
-    const f = act[b.dataset.act]; if (!f) return; if (/^(save|setup|del|didsave|wageok)/.test(b.dataset.act)) { if (working) return; working = true; try { await f(b); } finally { working = false; } } else f(b);
+    const f = act[b.dataset.act]; if (!f) return; if (/^(save|setup|del|undo|didsave|wageok)/.test(b.dataset.act)) { if (working) return; working = true; try { await f(b); } finally { working = false; } } else f(b);
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet.innerHTML) { if ($('bar')) act.stop(); else if (answer) answer(false); else closeSheet(); } });
-  document.addEventListener('input', (e) => { const t = e.target; if (t.classList.contains('hm')) { t.value = t.value.replace(/\D/g, ''); if (t.id === 'th' && e.inputType !== 'deleteContentBackward' && (t.value.length === 2 || +t.value > 2)) { $('tm').focus(); $('tm').select(); } if ($('sv1')) tickType(); else tickReceipt(); } if (t.id === 'fd') tickReceipt(); if (t.id === 'rv' || t.id === 'rd') tellRate(); });
+  document.addEventListener('input', (e) => { const t = e.target; if (t.classList.contains('hm')) { t.value = t.value.replace(/\D/g, ''); if ((t.id === 'th' || t.id === 'ch') && e.inputType !== 'deleteContentBackward' && (t.value.length === 2 || +t.value > 2)) { const n = $(t.id === 'th' ? 'tm' : 'cm'); n.focus(); n.select(); } if ($('sv1')) tickType(); else tickReceipt(); } if (t.id === 'fd') tickReceipt(); if (t.id === 'rv' || t.id === 'rd') tellRate(); });
   document.addEventListener('focusout', (e) => { const t = e.target; if (t.classList && t.classList.contains('hm') && t.value) t.value = pad2(+t.value); });
   document.addEventListener('change', async (e) => { const t = e.target; if (t.id === 'payq') { V.q = +t.value; render(true); $('payq').focus(); } });
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); install = e; });

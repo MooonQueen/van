@@ -78,6 +78,16 @@
     const hol = holidaysIn(q);
     if (hol.length && !(stub.holiday > 0)) out.notes.push('This period includes ' + hol.join(' and ') + ', and no holiday pay is listed. Ask your manager if you should have some.');
     if (sum.weeks.some((w) => w > 2400) && !(stub.overtime > 0)) out.notes.push('You worked more than 40 hours in one week. In Quebec, extra hours are usually paid at 1.5 times the wage, and Van does not add that yet.');
+    /* days when the person forgot to clock in or out: do they explain the difference? */
+    const fg = sum.shifts.filter((x) => x.f), said = (x) => fmtDate(x.d, { weekday: 'long', month: 'short', day: 'numeric' }) + ', when you forgot to clock ' + x.f.k, list = (l) => l.map(said).join(', and ');
+    if (fg.length && ok) out.notes.unshift('You were paid for your real hours, including ' + list(fg) + '.');
+    else if (fg.length) {
+      const known = fg.filter((x) => x.f.c != null && x.f.c !== x.m).slice(0, 10), real = worked - stub.hours; let hit = null;
+      for (let b = 1; b < 1 << known.length; b++) { const l = known.filter((x, i) => b >> i & 1), g = l.reduce((t, x) => t + x.m - x.f.c, 0) / 60; if (Math.abs(g - real) <= 0.055 && (!hit || l.length < hit.length)) hit = l; }
+      if (hit && diff > 0) out.notes.unshift('The missing ' + diff.toFixed(2) + ' h matches ' + list(hit) + '. Your paycheck used the clock, not your real hours. Ask your manager to correct it.');
+      else if (hit) out.notes.unshift('The extra ' + Math.abs(diff).toFixed(2) + ' h matches ' + list(hit) + '. The clock shows more than you really worked.');
+      else out.notes.unshift('This may have to do with ' + list(fg) + '. The difference does not match exactly, so please check it.');
+    }
     out.allGood = out.checks.every((c) => c.good);
     return out;
   };
