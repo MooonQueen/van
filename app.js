@@ -4,26 +4,26 @@
   const $ = (id) => document.getElementById(id), app = $('app'), sheet = $('sheet'), I = Art.I;
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-  const fresh = () => ({ v: 1, rates: [], days: {}, stubs: {}, backup: null, sound: true, wageSeen: '', setup: false });
+  const fresh = () => ({ v: 1, rates: [], days: {}, stubs: {}, backup: null, wageSeen: '', setup: false });
   let S = fresh(), today = L.todayISO(), V = { view: 'cal', sel: today, month: today.slice(0, 7), q: L.periodOf(today) }, F = null, memoryOnly = false, busy = 0, toastT, install = null, squeakN = 0;
   const trial = !!document.querySelector('meta[name=van-trial]'); // practice copy, where files cannot be saved
   const now = () => L.periodOf(today);
 
   /* ---- saving ---- */
-  const toast = (t) => { $('toast').textContent = t; clearTimeout(toastT); toastT = setTimeout(() => { $('toast').textContent = ''; }, 3800); };
+  let undo = null;
+  const toast = (t, back) => { const x = $('toast'); x.textContent = t; undo = back || null; if (back) x.insertAdjacentHTML('beforeend', '<button data-act="undo">Undo</button>'); clearTimeout(toastT); toastT = setTimeout(() => { x.textContent = ''; undo = null; }, back ? 8000 : 3800); };
   const save = async (photo) => {
     if (memoryOnly) { if (!trial) toast('This browser is not letting Van save. Your hours will be lost when you close it.'); return true; }
     try { await Store.save(S, photo); return true; } catch (e) { toast('Not saved. Your phone may be out of space.'); return false; }
   };
   /* change S, and put it back if it could not be saved */
   const change = async (fn, photo) => { const old = JSON.stringify(S); fn(S); const ok = await save(photo); if (!ok) S = JSON.parse(old); return ok; };
-  const load = async () => { const s = await Store.load(); if (s && s.v) { S = Object.assign(fresh(), s); S.rates = S.rates.filter((r) => r.k === 'w'); delete S.vacMode; } };
+  const load = async () => { const s = await Store.load(); if (s && s.v) { S = Object.assign(fresh(), s); S.rates = S.rates.filter((r) => r.k === 'w'); delete S.vacMode; delete S.sound; } };
 
   /* ---- sound and eyes ---- */
   let ac = null;
   const tone = (from, to, at, len, type, vol) => { const o = ac.createOscillator(), g = ac.createGain(), t = ac.currentTime + at; o.type = type; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(to, t + len); g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + .015); g.gain.exponentialRampToValueAtTime(.0001, t + len); o.connect(g).connect(ac.destination); o.start(t); o.stop(t + len + .02); };
   const play = (kind) => {
-    if (!S.sound) return;
     try {
       ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume();
       if (kind === 'cup') { tone(523, 540, 0, .22, 'sine', .16); tone(784, 800, .13, .34, 'sine', .14); } else { const p = .9 + Math.random() * .35; tone(1500 * p, 2700 * p, 0, .09, 'sine', .16); tone(2100 * p, 3100 * p, .12, .08, 'sine', .14); if (++squeakN % 3 === 0) tone(1800 * p, 2900 * p, .24, .1, 'sine', .13); }
@@ -51,6 +51,7 @@
   const pickQ = (id, q, min) => { let o = ''; for (let i = now(); i >= Math.min(min, q, now() - 8); i--) o += `<option value="${i}"${i === q ? ' selected' : ''}>${L.rangeText(i)}, ${L.periodEnd(i).slice(0, 4)}</option>`; return `<select id="${id}" data-act="pickq">${o}</select>`; };
 
   /* ---- screens ---- */
+  const photoBox = (alt, again) => `<img class="shot" id="shot" src="${F.url}" alt="${alt}" style="margin-bottom:10px"><div class="two" style="margin-bottom:14px"><button class="ghost" data-act="${again}-${F.cam ? 'cam' : 'gal'}">${F.cam ? 'Take it again' : 'Choose another'}</button><button class="ghost del" data-act="trash">Delete photo</button></div>`;
   const views = {
     setup: () => `<div class="hero cal"><div>${Art.rays}</div><div class="in"><h1>Van</h1><div class="when">Your shifts and paychecks, checked for you.</div></div>${Art.heroCup(.7)}</div>
 <div class="pad"><h2>Set up your pay</h2><p class="muted" style="margin:4px 0 12px">Only you can see this. It stays on this phone, and you can change it any time.</p><div class="card"><label>Hourly wage ($)<input id="sw" inputmode="decimal" autocomplete="off" placeholder="0.00"></label><p style="margin:14px 0 8px"><b>Not sure? I can read it from your paycheck.</b></p><div class="two"><button class="ghost" data-act="s-cam">Take photo</button><button class="ghost" data-act="s-up">Photo gallery</button></div><p class="small" id="smsg" role="status" style="margin-top:8px"></p></div><p class="err" id="serr" style="color:#ffb9ae"></p><button class="big" data-act="setup">Start using Van</button><p class="muted" style="text-align:center;margin-top:10px">You can add photos of your shifts on the next screen.</p><p class="muted" style="text-align:center;margin-top:22px">Used Van on another phone? <button class="plain" data-act="restore">Restore my saved copy</button></p></div>`,
@@ -59,14 +60,14 @@
       let html = ''; const w0 = L.toDay(a) - L.weekday(a), end = L.toDay(z); let q0 = null;
       for (let w = w0; w <= end; w += 7) {
         const q = L.periodOf(L.toISO(w));
-        if (q !== q0) { const t = q === P ? s.total : sum(q).total; html += (q0 === null ? '' : '</div></div>') + `<div class="block${q === P ? ' on' : ''}"><div class="lab"><span>${L.rangeText(q)}</span><span>${t ? L.hm(t) : ''}</span></div><div class="g7">`; q0 = q; }
+        if (q !== q0) { const t = q === P ? s.total : sum(q).total; html += (q0 === null ? '' : '</div></div>') + `<div class="block${q === P ? ' on' : ''}"><button class="lab" data-act="summary" data-q="${q}" aria-label="Summary of ${L.rangeText(q)}${t ? ', ' + L.hm(t) : ''}"><span>${L.rangeText(q)}</span><span>${t ? L.hm(t) : ''}${I.r}</span></button><div class="g7">`; q0 = q; }
         for (let i = w; i < w + 7; i++) { const d = L.toISO(i), t = L.dayMins(S.days, d); html += `<button class="day${t ? ' w' : ''}${d === today ? ' today' : ''}${d === V.sel ? ' sel' : ''}${d.slice(0, 7) !== V.month ? ' out' : ''}" data-act="day" data-d="${d}"${d === V.sel ? ' aria-pressed="true"' : ''} aria-label="${L.fmtDate(d, { weekday: 'long', month: 'long', day: 'numeric' })}${d === today ? ', today' : ''}, ${t ? L.hm(t) : 'no hours'}"><b>${+d.slice(8)}</b><span>${t ? L.hmShort(t) : ''}</span></button>`; }
       }
       const day = S.days[V.sel] || [], t = L.dayMins(S.days, V.sel);
       return `<div class="hero cal">${Art.rays}<div class="in"><h1>Van</h1><div class="when">${L.rangeText(P)}</div><div class="tot">${L.hm(s.total)}</div><button class="link" data-act="period" data-q="${P}" aria-label="Open this pay period, ${L.money(s.pay)}">${L.money(s.pay)}${I.r}</button></div>${Art.heroCup(s.total / 60 / 50)}</div>
 ${backupCard()}${wageCard()}<div class="month"><button class="ib" data-act="month" data-n="-1" aria-label="Previous month">${I.l}</button><h2 aria-live="polite">${L.fmtDate(a, { month: 'long', year: 'numeric' })}</h2>${V.sel !== today || V.month !== today.slice(0, 7) ? '<button class="chip" data-act="today">Today</button>' : ''}<button class="ib" data-act="month" data-n="1" aria-label="Next month" style="transform:scale(1.1)">${I.r}</button></div>
 <div class="wk g7" aria-hidden="true">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div><div class="blocks">${html}</div></div></div>
-<section class="dayp"><div class="row"><h2>${V.sel === today ? 'Today, ' : ''}${L.fmtDate(V.sel, { weekday: 'short', month: 'short', day: 'numeric' })}</h2><span class="st">${t ? L.hm(t) + ' saved' : 'No hours yet'}</span></div>${three('r', 'Type hours')}${day.map((x) => shiftRow(Object.assign({ d: V.sel }, x), shiftTime(x) + (x.photo ? ', photo saved' : ''))).join('')}<p style="text-align:right"><button class="link" data-act="go" data-v="settings">${I.gear}&nbsp;Backup and settings</button></p></section>${nav('cal')}`;
+<section class="dayp"><div class="row"><h2>${V.sel === today ? 'Today, ' : ''}${L.fmtDate(V.sel, { weekday: 'short', month: 'short', day: 'numeric' })}</h2><span class="st">${t ? L.hm(t) + ' saved' : 'No hours yet'}</span></div>${three('r', 'Type hours')}${day.map((x) => shiftRow(Object.assign({ d: V.sel }, x), shiftTime(x) + (x.photo ? ', photo saved' : ''))).join('')}<p style="text-align:center;margin-top:18px"><button class="link" data-act="go" data-v="settings">${I.gear}&nbsp;Backup and settings</button></p></section>${nav('cal')}`;
     },
     hist: () => {
       let html = '', yr = '';
@@ -83,23 +84,26 @@ ${s.groups.length > 1 ? `<div class="card"><b>Your wage changed in this period</
     pay: () => {
       const q = V.q, s = sum(q), stub = S.stubs[q], w = L.rateOn(S.rates, 'w', today);
       const past = Object.keys(S.stubs).map(Number).sort((a, b) => b - a).slice(0, 4);
-      return `<div class="hero" style="padding-bottom:18px"><h1 style="font-size:28px;margin-bottom:10px">Paycheck</h1><label>Pay period${pickQ('payq', q, firstQ())}</label><p style="margin:12px 0">You worked <b>${L.hm(s.total)}</b>, which is ${(s.total / 60).toFixed(2)} hours. ${stub ? 'You already added this paycheck. Adding it again replaces it.' : 'Add your paycheck and I will compare them.'}</p>${three('p', 'Type it in')}${stub ? `<p style="margin-top:10px"><button class="link" data-act="match" data-q="${q}">See the check${I.r}</button></p>` : ''}</div>${backupCard()}
-<div class="pad"><section class="card"><div class="row"><h2>My wage</h2><button class="plain" data-act="go" data-v="details">Edit</button></div><b style="font-size:27px;line-height:1.2">${w == null ? 'Not set' : L.money(w)}</b><div class="small">Hourly wage</div></section>
+      return `<div class="hero" style="padding-bottom:18px"><h1 style="font-size:28px;margin-bottom:10px">Paycheck</h1><label><b class="step">1</b>Select the pay period${pickQ('payq', q, firstQ())}</label><p style="margin:8px 0 18px">You worked <b>${L.hm(s.total)}</b> in these two weeks (${(s.total / 60).toFixed(2)} hours).</p><p style="font-weight:600;margin-bottom:8px"><b class="step">2</b>Add your paycheck for ${L.rangeText(q)}</p>${three('p', 'Type it in')}<p style="margin-top:10px">${stub ? 'You already added this paycheck. Adding it again replaces it.' : 'Van will check that you were paid for all your hours.'}</p>${stub ? `<p style="margin-top:10px"><button class="link" data-act="match" data-q="${q}">See the check${I.r}</button></p>` : ''}</div>${backupCard()}
+<div class="pad"><section class="card"><h2>My wage</h2><p style="margin:4px 0 12px"><b style="font-size:27px;line-height:1.2">${w == null ? 'Not set' : L.money(w)}</b> an hour now</p><button class="ghost" data-act="rate">Change my wage</button><p class="small" style="margin-top:8px">You choose the day it starts. Days before that keep the old wage.</p><p><button class="plain" data-act="go" data-v="details">See all my wages</button></p></section>
 ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => { const t = status(i); return `<button class="shift" data-act="match" data-q="${i}"><span>${L.rangeText(i)}</span><strong class="${t[1]}">${t[0]}${I.r}</strong></button>`; }).join('')}</section>` : ''}<div style="position:relative;height:56px">${Art.mouse('nap', 92, 'left:10px;bottom:0')}</div></div>${nav('pay')}`;
     },
-    details: () => `<div class="hero" style="padding-bottom:14px">${head('My wage', 'back')}</div><div class="pad"><div class="card"><div class="small">Hourly wage now</div><b style="font-size:27px">${L.rateOn(S.rates, 'w', today) == null ? 'Not set' : L.money(L.rateOn(S.rates, 'w', today))}</b></div>
-<button class="big gap" data-act="rate">Add a change</button><p class="muted" style="margin:8px 0 14px">Got a raise? Add it any day of the year. Older shifts keep the rate they had.</p>
-<section class="card"><h2>All my changes</h2>${S.rates.map((r, i) => [r, i]).sort((a, b) => (a[0].d < b[0].d ? 1 : -1)).map(([r, i]) => `<button class="shift" data-act="rate" data-i="${i}"><span><b>${L.money(r.v)} an hour</b><br><span class="small">${S.rates.some((o) => o.k === r.k && o.d < r.d) ? 'From ' + L.fmtDate(r.d, { month: 'short', day: 'numeric', year: 'numeric' }) : 'Your first rate'}</span></span><strong>${I.r}</strong></button>`).join('')}</section><p class="muted gap">Pay periods are the same for everyone, so they are already set.</p></div>`,
+    details: () => {
+      const l = S.rates.map((r, i) => [r, i]).sort((a, b) => (a[0].d < b[0].d ? -1 : 1)), f = { month: 'short', day: 'numeric', year: 'numeric' }, w = L.rateOn(S.rates, 'w', today);
+      const when = (n) => { const a = n ? 'From ' + L.fmtDate(l[n][0].d, f) : 'From the beginning', b = l[n + 1] ? ' until ' + L.fmtDate(L.toISO(L.toDay(l[n + 1][0].d) - 1), f) : n ? ' on' : ''; return a + b; };
+      return `<div class="hero" style="padding-bottom:14px">${head('My wages', 'back')}</div><div class="pad"><div class="card"><div class="small">Hourly wage now</div><b style="font-size:27px">${w == null ? 'Not set' : L.money(w)}</b></div>
+<button class="big gap" data-act="rate">Change my wage</button><p class="muted" style="margin:8px 0 14px">You choose the day the new wage starts. Days before that keep the old wage.</p>
+<section class="card"><h2>All my wages</h2>${l.map(([r, i], n) => `<button class="shift" data-act="rate" data-i="${i}"><span><b>${L.money(r.v)} an hour</b><br><span class="small">${when(n)}</span></span><strong>${I.pen}</strong></button>`).reverse().join('')}<p class="small">Tap one only to fix a mistake.</p></section></div>`;
+    },
     settings: () => `<div class="hero" style="padding-bottom:14px">${head('Backup and settings', 'back')}</div>${backupCard()}<div class="pad"><section class="card"><h2>Backup</h2><p class="small" style="margin:4px 0 10px">${S.backup ? 'Last backup: ' + L.fmtDate(S.backup.day, { month: 'long', day: 'numeric', year: 'numeric' }) + '.' : 'No backup yet.'} The file holds your hours, pay and receipt photos, so keep it somewhere private, like your own cloud folder.</p><button class="big" style="background:var(--hero);color:#fff" data-act="backup">Back it up</button><p style="text-align:center;margin-top:6px"><button class="plain" data-act="restore">Restore from a backup file</button></p></section>
-<section class="card"><label class="switch">Mouse and cup sounds<input type="checkbox" id="snd"${S.sound ? ' checked' : ''}></label></section>
 <section class="card"><h2>Put Van on your home screen</h2><p class="small" style="margin-top:4px">Do this once. It opens like an app, and your phone is less likely to clear your hours. If you already added hours in the browser, back up first, then restore the file in the new icon.</p>${install ? '<button class="big gap" style="background:var(--hero);color:#fff" data-act="install">Add to home screen</button>' : ''}<ol class="steps"><li><b>iPhone:</b> in Safari, tap Share, then Add to Home Screen.</li><li><b>Android:</b> in Chrome, tap the three dots, then Add to Home screen.</li></ol></section>
 <section class="card"><h2>Privacy</h2><p class="small" style="margin-top:4px">Photos are read on this phone. Van has no accounts and sends your hours, pay and photos nowhere. Nobody else can see them, including the person who shared Van with you.</p><p><button class="plain danger" data-act="erase" style="color:var(--red)">Erase everything on this phone</button></p></section><p class="muted gap">Van is a personal project, not made or approved by any employer. Its numbers help you check your pay, and are not legal advice.</p></div>`,
     receipt: () => {
-      return `<div class="hero" style="padding-bottom:16px">${head('Check your receipt', 'cancel')}</div><div class="pad"><img class="shot" id="shot" src="${F.url}" alt="Your receipt photo"><p class="msg" id="rmsg"></p><div class="two"><label class="full">Date<input type="date" id="fd" value="${esc(F.d)}"></label>${hmFields(F.m)}</div>${F.s && F.e ? `<p class="muted" style="margin-top:10px">Times on the receipt: ${esc(F.s)} to ${esc(F.e)}</p>` : ''}<p class="err" id="ferr" style="color:#ffb9ae"></p><button class="big" data-act="saver">Save</button><div class="row" style="justify-content:center;gap:28px;margin-top:8px"><button class="plain" data-act="r-cam">Retake photo</button><button class="plain" data-act="r-up">Choose another</button></div></div>`;
+      return `<div class="hero" style="padding-bottom:16px">${head('Check your receipt', 'cancel')}</div><div class="pad">${photoBox('Your receipt photo', 'r')}<p class="msg" id="rmsg"></p><div class="two"><label class="full">Date<input type="date" id="fd" value="${esc(F.d)}"></label>${hmFields(F.m)}</div>${F.s && F.e ? `<p class="muted" style="margin-top:10px">Times on the receipt: ${esc(F.s)} to ${esc(F.e)}</p>` : ''}<p class="err" id="ferr" style="color:#ffb9ae"></p><div class="two"><button class="ghost" data-act="cancel">Cancel</button><button class="big" data-act="saver">Save</button></div></div>`;
     },
     stub: () => {
       const f = [['hours', 'Wage hours'], ['rate', 'Rate per hour'], ['regular', 'Regular earning'], ['overtime', 'Overtime earning'], ['tip', 'Tip'], ['holiday', 'Holiday paid'], ['gross', 'Total gross']];
-      return `<div class="hero" style="padding-bottom:16px">${head(F.read ? 'Check your paycheck' : 'Type your paycheck', 'cancel')}</div><div class="pad">${F.url ? `<img class="shot" src="${F.url}" alt="Your paycheck photo">` : ''}<p style="margin-bottom:12px">${esc(F.msg)}</p><div class="card"><label>Pay period${pickQ('fq', F.q, firstQ())}</label>${f.map((x) => `<label class="line" for="f-${x[0]}"><span>${x[1]}</span><input id="f-${x[0]}" inputmode="decimal" autocomplete="off" value="${F.v[x[0]] == null ? '' : F.v[x[0]].toFixed(2)}"></label>`).join('')}</div><p class="muted gap">Use the "Current" column, not "YTD". Only wage hours are required. Your name, taxes and this photo are not saved.</p><p class="err" id="ferr" style="color:#ffb9ae"></p><button class="big" data-act="savep">Compare with my hours</button></div>`;
+      return `<div class="hero" style="padding-bottom:16px">${head(F.read ? 'Check your paycheck' : 'Type your paycheck', 'cancel')}</div><div class="pad">${F.url ? photoBox('Your paycheck photo', 'p') : ''}<p style="margin-bottom:12px">${esc(F.msg)}</p><div class="card"><label>Pay period${pickQ('fq', F.q, firstQ())}</label>${f.map((x) => `<label class="line" for="f-${x[0]}"><span>${x[1]}</span><input id="f-${x[0]}" inputmode="decimal" autocomplete="off" value="${F.v[x[0]] == null ? '' : F.v[x[0]].toFixed(2)}"></label>`).join('')}</div><p class="muted gap">Use the "Current" column, not "YTD". Only wage hours are required. Your name, taxes and this photo are not saved.</p><p class="err" id="ferr" style="color:#ffb9ae"></p><button class="big" data-act="savep">Compare with my hours</button><button class="ghost" style="margin-top:10px" data-act="cancel">Cancel</button></div>`;
     },
     match: () => {
       const q = V.q, c = cmp(q); if (!c) { V.view = 'pay'; return views.pay(); }
@@ -122,6 +126,10 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
   const closeSheet = () => { sheet.innerHTML = ''; app.inert = false; if (from && from.isConnected) from.focus({ preventScroll: true }); from = null; };
   let answer = null;
   const ask = (t, text, yes, red) => new Promise((ok) => { openSheet(`<h2 style="padding:0">${esc(t)}</h2><p style="margin-bottom:16px">${esc(text)}</p><div class="two"><button class="ghost" data-act="no">Cancel</button><button class="big${red ? ' red' : ''}" data-act="yes">${esc(yes)}</button></div>`); answer = (v) => { answer = null; closeSheet(); ok(v); }; });
+  const summary = (q) => {
+    const s = sum(q), n = q === now(), w = L.rateOn(S.rates, 'w', n ? today : L.periodEnd(q)), one = s.groups.length < 2, st = status(q);
+    openSheet(`${Art.mouse('peek', 58, 'right:28px;top:-43px')}<h2>${L.rangeText(q)}</h2><p class="small" style="margin:-8px 0 12px">${n ? 'Your current pay period' : q > now() ? 'This pay period has not started yet' : 'Finished pay period'}</p>${s.total ? `<p>${n ? 'Up to now, you have worked' : 'You worked'}</p><p class="sum">${L.hm(s.total)}</p><p>and ${n ? 'you have earned' : 'you earned'}</p><p class="sum">${L.money(s.pay)}</p>${one ? `<p>with your hourly wage of <b>${L.money(s.groups[0].w)}</b>.</p>` : `<p>Your wage changed during these two weeks:</p>${s.groups.map((g) => `<div class="row"><span>${L.hm(g.m)} at ${L.money(g.w)}</span><b>${L.money(g.m / 60 * g.w)}</b></div>`).join('')}`}<p class="small" style="margin-top:8px">Before tips and deductions.${q < now() || S.stubs[q] ? ' Paycheck: ' + st[0].toLowerCase() + '.' : ''}</p>` : `<p>No hours saved ${n ? 'yet' : 'in these two weeks'}. ${w == null ? '' : 'Your hourly wage is ' + L.money(w) + '.'}</p>`}<div class="two" style="margin-top:18px"><button class="ghost" data-act="close">Close</button><button class="big" data-act="allshifts" data-q="${q}">See my shifts</button></div>`);
+  };
   let E = null; // shift or rate being edited
   const typeSheet = (d, id) => {
     const x = id && (S.days[d] || []).find((i) => i.id === id); E = { d, id: x ? id : null, photo: x && x.photo, s: x && x.s, e: x && x.e };
@@ -132,23 +140,35 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
   /* a photo kept as proof: it is saved with the shift and never read */
   const showProof = () => {
     const b = $('simg'); if (!b) return; const p = E.shown;
-    b.innerHTML = p ? `<b>Photo proof</b><button data-act="zoom" aria-label="Make the photo bigger or smaller" style="display:block;width:100%;margin-top:6px"><img class="shot" alt="Photo proof for this shift" style="margin:0"></button><div class="row" style="justify-content:center;gap:28px;margin-top:4px"><button class="plain" data-act="a-up">Change photo</button><button class="plain danger" data-act="a-off">Remove photo</button></div>` : '<b>Add a photo as proof</b> <span class="small">(optional)</span><div class="two" style="margin-top:6px"><button class="ghost" data-act="a-cam">Take photo</button><button class="ghost" data-act="a-up">Gallery</button></div>';
+    b.innerHTML = p ? `<b>Photo proof</b><button data-act="zoom" aria-label="Make the photo bigger or smaller" style="display:block;width:100%;margin-top:6px"><img class="shot" alt="Photo proof for this shift" style="margin:0"></button><div class="two" style="margin-top:8px"><button class="ghost" data-act="${E.cam ? 'a-cam' : 'a-up'}">${E.cam ? 'Take it again' : 'Choose another'}</button><button class="ghost del" data-act="a-off">Delete photo</button></div>` : '<b>Add a photo as proof</b> <span class="small">(optional)</span><div class="two" style="margin-top:6px"><button class="ghost" data-act="a-cam">Take photo</button><button class="ghost" data-act="a-up">Gallery</button></div>';
     if (p) { const u = URL.createObjectURL(new Blob([p.buf], { type: p.type })), i = b.querySelector('img'); i.onload = () => URL.revokeObjectURL(u); i.src = u; }
   };
-  const gotProof = async (file) => {
+  const gotProof = async (file, cam) => {
     const e = E; let p; err('');
     try { const b = await Reader.shrink(file); p = { type: b.type, buf: await b.arrayBuffer() }; } catch (x) { if (E === e && $('ferr')) err("That file isn't a photo I can open."); return; }
-    if (E !== e || !$('simg')) return; e.touched = true; e.shown = e.add = p; showProof();
+    if (E !== e || !$('simg')) return; e.touched = true; e.cam = cam; e.shown = e.add = p; showProof();
   };
   /* hours and minutes boxes: 6 becomes 06, and the cursor moves on by itself */
   const hmFields = (m) => `<label>Hours<input id="th" class="hm" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="00" value="${m ? pad2(Math.floor(m / 60)) : ''}"></label><label>Minutes<input id="tm" class="hm" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="00" value="${m ? pad2(m % 60) : ''}"></label>`;
   const pad2 = (n) => String(n).padStart(2, '0');
   const typed = () => { const h = +$('th').value, m = +$('tm').value; return m < 60 ? h * 60 + m : null; };
   const badTime = (m) => m === null ? 'Minutes go from 00 to 59.' : !m ? 'Please enter how long you worked.' : m > 1440 ? 'One day has only 24 hours.' : '';
-  const tickType = () => { const m = typed(); $('sv1').textContent = m ? 'Save ' + L.hm(m) : 'Save'; };
+  const zero = () => E.id && typed() === 0;
+  const tickType = () => { const m = typed(), b = $('sv1'); b.textContent = zero() ? 'Remove this shift' : m ? 'Save ' + L.hm(m) : 'Save'; b.classList.toggle('red', !!zero()); };
+  /* remove a shift, with a few seconds to change your mind. Its photo is deleted for good only after that. */
+  const removeShift = async () => {
+    const e = E, x = (S.days[e.d] || []).find((o) => o.id === e.id); if (!x || !(await change((s) => drop(s, e.d, e.id)))) return;
+    const bin = x.photo && !memoryOnly ? setTimeout(() => Store.dropPhoto(x.photo).catch(() => {}), 9000) : 0; closeSheet(); render(true);
+    toast('Shift removed.', async () => { clearTimeout(bin); if (await change((s) => put(s, e.d, x))) { render(true); toast('Shift is back.'); } });
+  };
   const rateSheet = (i) => {
     const r = S.rates[i]; E = { i: r ? i : -1, k: r ? r.k : 'w' }; const first = r && !S.rates.some((o) => o.k === r.k && o.d < r.d), only = r && S.rates.filter((o) => o.k === r.k).length < 2; E.first = first;
-    openSheet(`${Art.mouse('peek', 58, 'right:28px;top:-43px')}<h2>${r ? 'Edit this wage' : 'New hourly wage'}</h2><div class="two"><label>Hourly wage ($)<input id="rv" inputmode="decimal" autocomplete="off" value="${r ? r.v.toFixed(2) : ''}"></label><label${first ? ' hidden' : ''}>Starts on<input type="date" id="rd" value="${r ? r.d : today}"></label></div><p class="small">${first ? 'This is your first rate. It covers every shift before your next change.' : 'Shifts before this date keep the old amount.'}</p><p class="err" id="ferr"></p><div class="two"><button class="ghost" data-act="close">Cancel</button><button class="big" data-act="savec">Save change</button></div>${r && !only && !first ? '<button class="plain danger" style="width:100%;margin-top:6px" data-act="delc">Remove this change</button>' : ''}`);
+    openSheet(`${Art.mouse('peek', 58, 'right:28px;top:-43px')}<h2>${r ? 'Fix this wage' : 'Change my wage'}</h2><label>${r ? 'Hourly wage' : 'My new hourly wage'} ($)<input id="rv" inputmode="decimal" autocomplete="off" placeholder="0.00" value="${r ? r.v.toFixed(2) : ''}"></label><label style="margin-top:12px"${first ? ' hidden' : ''}>From which day?<input type="date" id="rd" value="${r ? r.d : today}"></label><p class="tell" id="rtell" role="status"></p><p class="err" id="ferr"></p><div class="two"><button class="ghost" data-act="close">Cancel</button><button class="big" data-act="savec">Save</button></div>${r && !only && !first ? '<button class="plain danger" style="width:100%;margin-top:6px" data-act="delc">Remove this wage</button>' : ''}`); tellRate();
+  };
+  /* say in words what the change will do */
+  const tellRate = () => {
+    const v = L.num($('rv').value), d = $('rd').value, f = { month: 'long', day: 'numeric', year: 'numeric' }, o = S.rates.filter((r, i) => i !== E.i).sort((a, b) => (a.d < b.d ? -1 : 1)), before = o.filter((r) => r.d < d).pop(), after = o.find((r) => r.d > d), m = goodRate(v) ? L.money(v) : 'the new wage';
+    $('rtell').textContent = E.first ? `This changes every day${after ? ' before ' + L.fmtDate(after.d, f) : ''} to ${m}.` : !L.validISO(d) ? 'Choose the day your new wage starts.' : `From ${L.fmtDate(d, f)}${after ? ' until ' + L.fmtDate(L.toISO(L.toDay(after.d) - 1), f) : ' on'}, your hours count at ${m}.` + (before ? ` Days before that stay at ${L.money(before.v)}.` : '');
   };
   const goodRate = (v) => v !== null && v > 0 && v < 500;
   const err = (t) => { $('ferr').textContent = t; };
@@ -165,22 +185,22 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
   };
   const reading = () => openSheet(`<h2 style="padding:0">Reading your photo</h2><p id="rstep" role="status">One moment.</p><div class="bar"><i id="bar"></i></div><button class="ghost" style="width:100%" data-act="stop">I'll type it instead</button>`);
   const step = (p, phase) => { if (!$('bar')) return; $('bar').style.width = Math.max(4, p * 100) + '%'; const t = phase === 'load' ? 'Getting the reading tool ready. This only takes long the first time.' : 'This takes 10 seconds at most.'; if ($('rstep').textContent !== t) $('rstep').textContent = t; };
-  const gotReceipt = async (file) => {
+  const gotReceipt = async (file, cam) => {
     const my = ++busy; reading(); let r, data = null;
     try { r = await Reader.readReceipt(file, (p, t) => my === busy && step(p, t)); } catch (e) { r = { found: false }; if (e && e.message === 'image') { if (my === busy) { closeSheet(); toast("That file isn't a photo I can open."); } return; } }
     if (my !== busy) return;
     try { const b = await Reader.shrink(file); data = { type: b.type, buf: await b.arrayBuffer() }; } catch (e) { /* keep the hours without the photo */ }
     if (my !== busy) return; closeSheet(); if (F && F.url) URL.revokeObjectURL(F.url);
-    F = { r, data, url: URL.createObjectURL(file), d: r.date || V.sel, s: r.start || '', e: r.end || '', m: L.between(r.start, r.end) || r.total || null }; go('receipt');
+    F = { r, cam, data, url: URL.createObjectURL(file), d: r.date || V.sel, s: r.start || '', e: r.end || '', m: L.between(r.start, r.end) || r.total || null }; go('receipt');
   };
   const blank = () => ({ hours: null, rate: null, regular: null, overtime: null, tip: null, holiday: null, gross: null });
-  const gotStub = async (file) => {
+  const gotStub = async (file, cam) => {
     const my = ++busy; reading(); let a = [], pdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name);
     try { a = await Reader.readStub(file, (p, t) => my === busy && step(p, t)); } catch (e) { if (my === busy && e && e.message === 'image') { closeSheet(); toast("That file isn't a photo or PDF I can open."); return; } }
     if (my !== busy) return; closeSheet(); if (F && F.url) URL.revokeObjectURL(F.url);
     const qOf = (x) => x.from && L.periodStart(L.periodOf(x.from)) === x.from ? L.periodOf(x.from) : null, r = a.find((x) => qOf(x) === V.q) || a[a.length - 1], rq = r ? qOf(r) : null;
     const q = rq !== null && rq <= now() ? rq : V.q, v = blank(); if (r) Object.keys(v).forEach((k) => { v[k] = r[k] == null ? null : r[k]; });
-    F = { read: true, q, v, url: pdf ? null : URL.createObjectURL(file), msg: !r ? "I couldn't read this one clearly. Please type the numbers from your paycheck." : (r.adds ? 'This is what I read. Fix anything that looks wrong.' : 'I read part of it, but some numbers may be wrong. Please check each one.') + (rq === null ? ' Check that the pay period is right too.' : '') }; go('stub');
+    F = { read: true, cam, q, v, url: pdf ? null : URL.createObjectURL(file), msg: !r ? "I couldn't read this one clearly. Please type the numbers from your paycheck." : (r.adds ? 'This is what I read. Fix anything that looks wrong.' : 'I read part of it, but some numbers may be wrong. Please check each one.') + (rq === null ? ' Check that the pay period is right too.' : '') }; go('stub');
   };
   /* first screen: hourly wage from a paycheck photo */
   const gotSetup = async (file) => {
@@ -214,7 +234,7 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
     const n = Object.values(o.state.days).reduce((t, d) => t + d.length, 0), has = Object.keys(S.days).length;
     if (!(await ask('Restore this backup?', `It has ${n} shift${n === 1 ? '' : 's'}, saved on ${L.validISO(o.made) ? L.fmtDate(o.made, { month: 'long', day: 'numeric', year: 'numeric' }) : 'an unknown date'}.${has ? ' It will replace everything in Van on this phone.' : ''}`, 'Restore', !!has))) return;
     try {
-      const st = Object.assign(fresh(), { rates: o.state.rates.filter((r) => r.k === 'w').map((r) => ({ k: r.k, v: r.v, d: r.d })), sound: o.state.sound !== false, wageSeen: String(o.state.wageSeen || ''), setup: true, backup: { day: L.validISO(o.made) && o.made <= today ? o.made : today, at: Date.now() } });
+      const st = Object.assign(fresh(), { rates: o.state.rates.filter((r) => r.k === 'w').map((r) => ({ k: r.k, v: r.v, d: r.d })), wageSeen: String(o.state.wageSeen || ''), setup: true, backup: { day: L.validISO(o.made) && o.made <= today ? o.made : today, at: Date.now() } });
       Object.keys(o.state.days).forEach((d) => { if (o.state.days[d].length) st.days[d] = o.state.days[d].map((x) => ({ id: x.id, s: x.s, e: x.e, m: x.m, photo: typeof x.photo === 'string' ? x.photo : null })); });
       Object.keys(o.state.stubs || {}).forEach((q) => { const s = o.state.stubs[q], v = blank(); if (!/^-?\d+$/.test(q) || !s || typeof s.hours !== 'number') return; Object.keys(v).forEach((k) => { if (typeof s[k] === 'number' && isFinite(s[k])) v[k] = s[k]; }); st.stubs[q] = Object.assign(v, { at: Number(s.at) || 0 }); });
       const ph = (Array.isArray(o.photos) ? o.photos : []).filter((p) => p && typeof p.id === 'string' && typeof p.b64 === 'string').map((p) => ({ id: p.id, data: { type: 'image/jpeg', buf: unb64(p.b64) } }));
@@ -223,26 +243,28 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
   };
 
   /* ---- buttons ---- */
-  const open = (id, then) => { const i = $(id); i.value = ''; i.onchange = () => { if (i.files[0]) then(i.files[0]); }; i.click(); };
+  const open = (id, then) => { const i = $(id); i.value = ''; i.onchange = () => { if (i.files[0]) then(i.files[0], id === 'cam'); }; i.click(); };
   const setQ = (q) => ({ q: Number(q) });
   const act = {
     go: (b) => go(b.dataset.v, b.dataset.v === 'pay' ? { q: lastEnded() } : {}), back: () => go(V.view === 'match' ? 'pay' : V.view === 'details' ? 'pay' : 'cal'), cancel: () => go(V.view === 'stub' ? 'pay' : 'cal'),
     day: (b) => { V.sel = b.dataset.d; const f = V.sel; render(true); const n = app.querySelector(`[data-d="${f}"].day`); if (n) n.focus({ preventScroll: true }); },
     month: (b) => { const y = +V.month.slice(0, 4), m = +V.month.slice(5) - 1 + +b.dataset.n; V.month = L.toISO(Date.UTC(y, m, 1) / 864e5).slice(0, 7); const w = Object.keys(S.days).filter((d) => d.startsWith(V.month)).sort().pop(); V.sel = V.month === today.slice(0, 7) ? today : w || V.month + '-01'; render(true); const n = app.querySelector(`[data-act=month][data-n="${b.dataset.n}"]`); if (n) n.focus({ preventScroll: true }); },
+    summary: (b) => summary(+b.dataset.q), allshifts: (b) => { closeSheet(); go('period', setQ(b.dataset.q)); }, undo: () => { const u = undo; $('toast').textContent = ''; undo = null; if (u) u(); },
     today: () => { V.sel = today; V.month = today.slice(0, 7); render(true); }, period: (b) => go('period', setQ(b.dataset.q)), match: (b) => go('match', setQ(b.dataset.q)), addpay: (b) => go('pay', setQ(b.dataset.q)),
     opencal: (b) => { const q = +b.dataset.q, d = q === now() ? today : L.periodStart(q); go('cal', { sel: d, month: d.slice(0, 7) }); },
-    'r-cam': () => open('cam', gotReceipt), 'r-up': () => open('gal', gotReceipt), 'r-type': () => typeSheet(V.sel), 'p-cam': () => open('cam', gotStub), 'p-up': () => openSheet(`<h2 style="padding:0">Upload your paycheck</h2><button class="big" data-act="p-gal">Photo from my gallery</button><button class="ghost" style="width:100%;margin-top:10px" data-act="p-pdf">PDF file</button><button class="plain" style="width:100%;margin-top:6px" data-act="close">Cancel</button>`), 'p-gal': () => open('gal', gotStub), 'p-pdf': () => open('doc', gotStub), 's-cam': () => open('cam', gotSetup), 's-up': () => open('gal', gotSetup), 'p-type': () => typeStub(V.q),
+    'r-cam': () => open('cam', gotReceipt), 'r-up': () => open('gal', gotReceipt), 'r-gal': () => open('gal', gotReceipt), trash: () => { act.cancel(); toast('Photo deleted. Nothing was saved.'); }, 'r-type': () => typeSheet(V.sel), 'p-cam': () => open('cam', gotStub), 'p-up': () => openSheet(`<h2 style="padding:0">Upload your paycheck</h2><button class="big" data-act="p-gal">Photo from my gallery</button><button class="ghost" style="width:100%;margin-top:10px" data-act="p-pdf">PDF file</button><button class="plain" style="width:100%;margin-top:6px" data-act="close">Cancel</button>`), 'p-gal': () => open('gal', gotStub), 'p-pdf': () => open('doc', gotStub), 's-cam': () => open('cam', gotSetup), 's-up': () => open('gal', gotSetup), 'p-type': () => typeStub(V.q),
     editp: () => typeStub(V.q, S.stubs[V.q], 'Change any number, then compare again.'), edit: (b) => typeSheet(b.dataset.d, b.dataset.id), stop: () => { busy++; closeSheet(); }, close: closeSheet, yes: () => answer && answer(true), no: () => answer && answer(false),
     rate: (b) => rateSheet(b.dataset.i === undefined ? -1 : +b.dataset.i),
     setup: async () => { const w = L.num($('sw').value); if (!goodRate(w)) { $('serr').textContent = 'Please enter your hourly wage, like 17.25.'; return; } if (await change((s) => { s.rates = [{ k: 'w', v: w, d: '2026-01-01' }]; s.setup = true; })) { try { navigator.storage.persist(); } catch (e) { /* fine */ } V.view = 'cal'; render(); } },
     'a-cam': () => open('cam', gotProof), 'a-up': () => open('gal', gotProof), 'a-off': () => { E.touched = true; E.shown = E.add = null; showProof(); }, zoom: (b) => b.firstChild.classList.toggle('full-shot'),
     saves: async () => {
+      if (zero()) return removeShift();
       const m = typed(), d = $('td') ? $('td').value : E.d, bad = badTime(m); if (bad) return err(bad); if (!L.validISO(d)) return err('Please choose a date.');
       const e = E, keep = e.s && L.between(e.s, e.e) === m, x = { id: e.id || uid(), s: keep ? e.s : null, e: keep ? e.e : null, m, photo: e.photo || null }, old = e.touched ? e.photo : null;
       if (e.touched) x.photo = e.add ? uid() : null;
       if (await change((s) => { if (e.id) drop(s, e.d, e.id); put(s, d, x); }, e.add ? { id: x.photo, data: e.add } : null)) { if (old) Store.dropPhoto(old).catch(() => {}); if (V.view === 'cal') { V.sel = d; V.month = d.slice(0, 7); } closeSheet(); render(true); toast('Saved ' + L.hm(m) + '.'); }
     },
-    del: async () => { const e = E; if (!(await ask('Remove this shift?', 'The hours and any photo will be deleted.', 'Remove', true))) return; if (await change((s) => drop(s, e.d, e.id))) { if (e.photo && !memoryOnly) Store.dropPhoto(e.photo).catch(() => {}); render(true); toast('Removed.'); } },
+    del: removeShift,
     saver: async () => {
       const m = typed(), bad = badTime(m), keep = F.s && L.between(F.s, F.e) === m; if (!L.validISO(F.d)) return err('Please choose the date.'); if (bad) return err(bad);
       const same = F.s && (S.days[F.d] || []).find((x) => x.s === F.s && x.e === F.e), pid = F.data && !memoryOnly ? uid() : null, d = F.d, old = same && same.photo;
@@ -254,9 +276,9 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
       if (await change((s) => { s.stubs[q] = Object.assign(v, { at: Date.now() }); })) go('match', { q });
     },
     savec: async () => {
-      const v = L.num($('rv').value), d = $('rd').value, e = E; if (!goodRate(v)) return err('Please enter the new amount.'); if (!L.validISO(d)) return err('Please choose a start date.');
+      const v = L.num($('rv').value), d = $('rd').value, e = E; if (!goodRate(v)) return err('Please enter the hourly wage, like 17.25.'); if (!L.validISO(d)) return err('Please choose a start date.');
       if (!e.first && !S.rates.some((r, i) => r.k === e.k && i !== e.i && r.d < d)) return err('Please choose a date after your first rate, ' + L.fmtDate(S.rates.filter((r, i) => r.k === e.k && i !== e.i).map((r) => r.d).sort()[0], { month: 'long', day: 'numeric', year: 'numeric' }) + '.');
-      if (await change((s) => { s.rates = s.rates.filter((r, i) => i !== e.i && !(r.k === e.k && r.d === d)).concat([{ k: e.k, v, d }]); })) { closeSheet(); render(true); toast('Saved. Older shifts keep their rate.'); }
+      if (await change((s) => { s.rates = s.rates.filter((r, i) => i !== e.i && !(r.k === e.k && r.d === d)).concat([{ k: e.k, v, d }]); })) { closeSheet(); render(true); toast(e.first ? 'Saved.' : 'Saved. Earlier days keep their old wage.'); }
     },
     delc: async () => { const i = E.i; if (await change((s) => { s.rates.splice(i, 1); })) { closeSheet(); render(true); toast('Removed.'); } },
     wageok: async () => { await change((s) => { s.wageSeen = today.slice(0, 4); }); render(true); }, backup: makeBackup, didsave: backedUp,
@@ -274,15 +296,16 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
     const f = act[b.dataset.act]; if (!f) return; if (/^(save|setup|del|didsave|wageok)/.test(b.dataset.act)) { if (working) return; working = true; try { await f(b); } finally { working = false; } } else f(b);
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet.innerHTML) { if ($('bar')) act.stop(); else if (answer) answer(false); else closeSheet(); } });
-  document.addEventListener('input', (e) => { const t = e.target; if (t.classList.contains('hm')) { t.value = t.value.replace(/\D/g, ''); if (t.id === 'th' && e.inputType !== 'deleteContentBackward' && (t.value.length === 2 || +t.value > 2)) { $('tm').focus(); $('tm').select(); } if ($('sv1')) tickType(); else tickReceipt(); } if (t.id === 'fd') tickReceipt(); });
+  document.addEventListener('input', (e) => { const t = e.target; if (t.classList.contains('hm')) { t.value = t.value.replace(/\D/g, ''); if (t.id === 'th' && e.inputType !== 'deleteContentBackward' && (t.value.length === 2 || +t.value > 2)) { $('tm').focus(); $('tm').select(); } if ($('sv1')) tickType(); else tickReceipt(); } if (t.id === 'fd') tickReceipt(); if (t.id === 'rv' || t.id === 'rd') tellRate(); });
   document.addEventListener('focusout', (e) => { const t = e.target; if (t.classList && t.classList.contains('hm') && t.value) t.value = pad2(+t.value); });
-  document.addEventListener('change', async (e) => { const t = e.target; if (t.id === 'payq') { V.q = +t.value; render(true); $('payq').focus(); } if (t.id === 'snd') { await change((s) => { s.sound = t.checked; }); play('mouse'); } });
+  document.addEventListener('change', async (e) => { const t = e.target; if (t.id === 'payq') { V.q = +t.value; render(true); $('payq').focus(); } });
   addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); install = e; });
   document.addEventListener('visibilitychange', async () => { if (document.hidden) return; const d = L.todayISO(), moved = d !== today; if (moved) { if (V.sel === today) { V.sel = d; V.month = d.slice(0, 7); } today = d; } if (V.view === 'receipt' || V.view === 'stub' || V.view === 'setup' || sheet.innerHTML || working) return; try { if (!memoryOnly) await load(); } catch (e) { /* keep what we have */ } render(true); });
 
   try { await Store.open(); await load(); } catch (e) { memoryOnly = true; }
   if (memoryOnly && !trial) toast('This browser is not letting Van save. Try opening the link in Safari or Chrome, not in private mode.');
   try { history.replaceState(V, ''); } catch (e) { /* framed */ }
+  if (!memoryOnly) try { const used = new Set(Object.values(S.days).flat().map((x) => x.photo)); (await Store.photoIds()).forEach((id) => { if (!used.has(id)) Store.dropPhoto(id).catch(() => {}); }); } catch (e) { /* tidy up next time */ }
   render(); setTimeout(blink, 900);
   setTimeout(() => { if (!(navigator.connection && navigator.connection.saveData)) Reader.warm(); }, 1200);
   if (!trial && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
