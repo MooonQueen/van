@@ -271,7 +271,6 @@ To remove the hours, put 00 at the top. = Pour enlever les heures, mets 00 en ha
 Tap one to edit it. = Touche un quart pour le modifier.
 Add another shift on this day = Ajouter un autre quart ce jour-là
 Add your hours for this day. = Ajoute tes heures pour ce jour.
-Same as last time: {} = Comme la dernière fois : {}
 Add another shift = Ajouter un quart
 Only if you worked twice on this day. = Seulement si tu as travaillé deux fois ce jour-là.
 It is added to the {} already saved. = Il s'ajoute aux {} déjà enregistrées.
