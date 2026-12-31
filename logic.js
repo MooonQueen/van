@@ -63,7 +63,7 @@
   };
 
   /* Compare one paycheck (numbers typed or read) with the saved shifts. */
-  const compare = (sum, stub, rates, q, vacMode) => {
+  const compare = (sum, stub, rates, q) => {
     const worked = sum.total / 60, diff = r2(worked - stub.hours), ok = Math.abs(worked - stub.hours) <= 0.055;
     const avg = sum.total ? sum.pay / worked : rateOn(rates, 'w', periodEnd(q)) || 0;
     const out = { ok, diff, worked: r2(worked), money: r2(Math.abs(worked - stub.hours) * avg), checks: [], notes: [] };
@@ -74,12 +74,7 @@
     if (stub.rate != null) { const w = sum.groups.length ? sum.groups.map((g) => g.w) : [rateOn(rates, 'w', periodEnd(q))]; const good = w.some((x) => near(x, stub.rate, 0.005)); add(good, 'Hourly rate', money(stub.rate) + (good ? '' : ', yours is ' + money(w[w.length - 1]))); }
     if (stub.regular != null && !split && stub.rate != null) add(near(stub.regular, stub.hours * stub.rate, 0.1), 'Paid hours × rate', money(stub.regular));
     if (stub.regular != null && split) add(near(stub.regular, sum.pay, 1), 'Regular pay with your raise', money(stub.regular) + (near(stub.regular, sum.pay, 1) ? '' : ' of ' + money(sum.pay)));
-    const parts = ['regular', 'overtime', 'tip', 'holiday', 'vacPaid'].reduce((t, k) => t + (stub[k] || 0), 0);
     if (stub.tip != null) add(true, 'Tips, listed separately', money(stub.tip));
-    const pct = rateOn(rates, 'v', periodEnd(q));
-    const vac = vacMode === 'paid' ? stub.vacPaid : stub.vacAcc;
-    if (vac != null && pct) { const base = vacMode === 'paid' ? (stub.gross != null ? stub.gross : parts) - vac : stub.gross != null ? stub.gross : parts; const good = near(vac, base * pct / 100, 0.06); add(good, (vacMode === 'paid' ? 'Vacation paid, ' : 'Vacation saved, ') + pct + '%', money(vac) + (good ? '' : ' of ' + money(base * pct / 100))); }
-    if (stub.gross != null && stub.regular != null && !near(stub.gross, parts, 0.06)) out.notes.push('The total before deductions is ' + money(stub.gross) + ', but the lines above add up to ' + money(parts) + '. There may be another kind of pay on this paycheck.');
     const hol = holidaysIn(q);
     if (hol.length && !(stub.holiday > 0)) out.notes.push('This period includes ' + hol.join(' and ') + ', and no holiday pay is listed. Ask your manager if you should have some.');
     if (sum.weeks.some((w) => w > 2400) && !(stub.overtime > 0)) out.notes.push('You worked more than 40 hours in one week. In Quebec, extra hours are usually paid at 1.5 times the wage, and Van does not add that yet.');
@@ -110,7 +105,7 @@
     return { found: true, date: a.d || b.d, start: a.t, end: b.t, total, match: total !== null && total === m, dateOk, score: 2 + (total === m && total ? 3 : 0) + (dateOk ? 2 : 0) + (a.d ? 1 : 0) };
   };
   const STUB = {
-    hours: /Wage\s*Hours/i, rate: /\bRate\b/i, regular: /Regular\s*Earnings?/i, overtime: /Overtime\s*Earnings?/i, tip: /\bTips?\b/i, holiday: /Holiday\s*Paid/i, vacAcc: /Vacation\s*Accrued/i, vacPaid: /Vacation\s*Paid/i, gross: /Total\s*Gross/i,
+    hours: /Wage\s*Hours/i, rate: /\bRate\b/i, regular: /Regular\s*Earnings?/i, overtime: /Overtime\s*Earnings?/i, tip: /\bTips?\b/i, holiday: /Holiday\s*Paid/i, gross: /(?:Total\s*Gross|Gross\s*Total\W*Total)/i,
   };
   const parseStub = (text) => {
     const out = { score: 0 }, t = clean(text);
@@ -122,6 +117,7 @@
     out.from = p && validISO(p[1]) ? p[1] : null; out.to = p && validISO(p[2]) ? p[2] : null; if (out.from) out.score++;
     out.adds = out.hours !== null && out.rate !== null && out.regular !== null && Math.abs(out.hours * out.rate - out.regular) < 0.1;
     if (out.adds) out.score += 2;
+    if (out.rate === null && out.hours > 0 && out.regular > 0) out.rate = r2(out.regular / out.hours);
     return out;
   };
 
