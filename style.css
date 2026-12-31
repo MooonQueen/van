@@ -65,3 +65,4 @@ textarea{display:block;width:100%;margin-top:4px;padding:10px 12px;border:1px so
 .eq{font-size:17px;font-weight:700;text-align:center}.seg button{padding:6px 4px;line-height:1.25;font-size:15px}
 .gear{position:absolute;top:calc(6px + var(--t));right:8px;z-index:3}.addtoday{padding:12px 12px 4px}.res{font-size:26px;margin-top:8px}
 .gear{border-radius:50%;background:#0c302966}.card .ghost{border-color:var(--hero)}
+.sheet h2::first-letter,.month h2::first-letter,.shift>span::first-letter{text-transform:uppercase}

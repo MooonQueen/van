@@ -1,7 +1,7 @@
 /* Van: dates, pay maths and text reading. No screen code in this file. */
 (function (root) {
   'use strict';
-  const DAY = 864e5;
+  const DAY = 864e5; let lang = 'en';
   const ANCHOR = Date.UTC(2026, 11, 21) / DAY; // Monday Dec 21, 2026: start of a pay period
   const pad = (n) => String(n).padStart(2, '0');
   const toDay = (iso) => { const p = iso.split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]) / DAY; };
@@ -13,9 +13,10 @@
   const periodStart = (q) => toISO(ANCHOR + q * 14);
   const periodEnd = (q) => toISO(ANCHOR + q * 14 + 13);
   const periodDays = (q) => Array.from({ length: 14 }, (_, i) => toISO(ANCHOR + q * 14 + i));
-  const fmtDate = (iso, o) => new Intl.DateTimeFormat('en-CA', Object.assign({ timeZone: 'UTC' }, o)).format(new Date(toDay(iso) * DAY)).replace(/\./g, '');
+  const fmtDate = (iso, o) => new Intl.DateTimeFormat(lang === 'fr' ? 'fr-CA' : 'en-CA', Object.assign({ timeZone: 'UTC' }, o)).format(new Date(toDay(iso) * DAY)).replace(/\./g, '');
   const rangeText = (q) => {
     const a = periodStart(q), b = periodEnd(q), f = { month: 'short', day: 'numeric' };
+    if (lang === 'fr') return (a.slice(0, 7) === b.slice(0, 7) ? Number(a.slice(8)) : fmtDate(a, f)) + ' au ' + fmtDate(b, f);
     return fmtDate(a, f) + ' to ' + (a.slice(0, 7) === b.slice(0, 7) ? Number(b.slice(8)) : fmtDate(b, f));
   };
   const hm = (m) => Math.floor(m / 60) + ' h ' + pad(m % 60);
@@ -60,12 +61,15 @@
   const holidays = (y) => {
     const mon = (iso, back) => toISO(toDay(iso) + (back ? -(weekday(iso) || 7) : (7 - weekday(iso)) % 7));
     const e = toDay(easter(y));
-    return [[y + '-01-01', "New Year's Day"], [toISO(e - 2), 'Good Friday'], [toISO(e + 1), 'Easter Monday'], [mon(y + '-05-25', true), "Patriots' Day"], [y + '-06-24', 'Fête nationale'], [y + '-07-01', 'Canada Day'], [mon(y + '-09-01'), 'Labour Day'], [toISO(toDay(mon(y + '-10-01')) + 7), 'Thanksgiving'], [y + '-12-25', 'Christmas Day']];
+    return [[y + '-01-01', "New Year's Day"], [toISO(e - 2), 'Good Friday'], [toISO(e + 1), 'Easter Monday'], [mon(y + '-05-25', true), "Patriots' Day"], [y + '-06-24', 'Fête nationale'], [y + (weekday(y + '-07-01') === 6 ? '-07-02' : '-07-01'), 'Canada Day'], [mon(y + '-09-01'), 'Labour Day'], [toISO(toDay(mon(y + '-10-01')) + 7), 'Thanksgiving'], [y + '-12-25', 'Christmas Day']];
   };
   const holidaysIn = (q) => {
     const a = periodStart(q), b = periodEnd(q), ys = [...new Set([+a.slice(0, 4), +b.slice(0, 4)])];
-    return ys.flatMap(holidays).filter((h) => h[0] >= a && h[0] <= b).map((h) => h[1]);
+    return ys.flatMap(holidays).filter((h) => h[0] >= a && h[0] <= b);
   };
+
+  /* the employer chooses Good Friday or Easter Monday, so those two are named together */
+  const holidayText = (q) => [...new Set(holidaysIn(q).map((h) => /Friday|Monday/.test(h[1]) ? 'Good Friday or Easter Monday' : h[1] + ' (' + fmtDate(h[0], { month: 'short', day: 'numeric' }) + ')'))].join(' and ');
 
   /* Compare one paycheck (numbers typed or read) with the saved shifts. */
   const compare = (sum, stub, rates, q) => {
@@ -80,8 +84,9 @@
     if (stub.regular != null && !split && stub.rate != null) add(near(stub.regular, stub.hours * stub.rate, 0.1), 'Paid hours × rate', money(stub.regular));
     if (stub.regular != null && split) add(near(stub.regular, sum.pay, 1), 'Regular pay with your raise', money(stub.regular) + (near(stub.regular, sum.pay, 1) ? '' : ' of ' + money(sum.pay)));
     if (stub.tip != null) add(true, 'Tips, listed separately', money(stub.tip));
-    const hol = holidaysIn(q);
-    if (hol.length && !(stub.holiday > 0)) out.notes.push('This period includes ' + hol.join(' and ') + ', and no holiday pay is listed. Ask your manager if you should have some.');
+    const hol = holidayText(q);
+    if (stub.holiday > 0) add(true, 'Holiday pay, listed separately', money(stub.holiday));
+    else if (hol) out.notes.push('This period includes ' + hol + ', and no holiday pay is listed. Ask your manager if you should have some.');
     if (sum.weeks.some((w) => w > 2400) && !(stub.overtime > 0)) out.notes.push('You worked more than 40 hours in one week. In Quebec, extra hours are usually paid at 1.5 times the wage, and Van does not add that yet.');
     /* days when the person forgot to clock in or out: do they explain the difference? */
     const fg = sum.shifts.filter((x) => x.f), said = (x) => fmtDate(x.d, { weekday: 'long', month: 'short', day: 'numeric' }) + ', when you forgot to clock ' + x.f.k, list = (l) => l.map(said).join(', and ');
@@ -164,6 +169,6 @@
     return md >= '04-24' && md <= '05-31' && st.wageSeen !== y && !st.rates.some((r) => r.k === 'w' && r.d >= y + '-04-24');
   };
 
-  const api = { toDay, toISO, todayISO, validISO, weekday, periodOf, periodStart, periodEnd, periodDays, fmtDate, rangeText, hm, hmShort, mins, between, r2, money, num, rateOn, dayMins, forgot, periodSum, holidays, holidaysIn, compare, parseReceipt, parseStub, checkBackup, backupDue, wageCheckDue };
+  const api = { toDay, toISO, todayISO, validISO, weekday, periodOf, periodStart, periodEnd, periodDays, fmtDate, rangeText, hm, hmShort, mins, between, r2, money, num, rateOn, dayMins, forgot, periodSum, holidays, holidaysIn, holidayText, setLang: (x) => { lang = x; }, lang: () => lang, compare, parseReceipt, parseStub, checkBackup, backupDue, wageCheckDue };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.L = api;
 })(typeof self !== 'undefined' ? self : this);

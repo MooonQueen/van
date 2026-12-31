@@ -1,5 +1,5 @@
 /* Van works offline after the first visit. App files: newest first. Reading tools: saved copy first. */
-const C = 'van-1', SHELL = ['./', 'style.css', 'logic.js', 'art.js', 'reader.js', 'store.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'vendor/fonts/poppins-latin-400-normal.woff2', 'vendor/fonts/poppins-latin-600-normal.woff2', 'vendor/fonts/poppins-latin-700-normal.woff2'];
+const C = 'van-1', SHELL = ['./', 'style.css', 'logic.js', 'art.js', 'reader.js', 'store.js', 'fr.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'vendor/fonts/poppins-latin-400-normal.woff2', 'vendor/fonts/poppins-latin-600-normal.woff2', 'vendor/fonts/poppins-latin-700-normal.woff2'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(C).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((n) => n.startsWith('van-') && n !== C).map((n) => caches.delete(n)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
