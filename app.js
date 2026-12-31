@@ -66,7 +66,7 @@
       return `<div class="hero cal">${Art.rays}<div class="in"><h1>Van</h1><div class="when">${L.rangeText(P)}</div><div class="tot">${L.hm(s.total)}</div><button class="link" data-act="period" data-q="${P}" aria-label="Open this pay period, ${L.money(s.pay)}">${L.money(s.pay)}${I.r}</button></div>${Art.heroCup(s.total / 60 / 50)}</div>
 ${backupCard()}${wageCard()}<div class="month"><button class="ib" data-act="month" data-n="-1" aria-label="Previous month">${I.l}</button><h2 aria-live="polite">${L.fmtDate(a, { month: 'long', year: 'numeric' })}</h2>${V.sel !== today || V.month !== today.slice(0, 7) ? '<button class="chip" data-act="today">Today</button>' : ''}<button class="ib" data-act="month" data-n="1" aria-label="Next month" style="transform:scale(1.1)">${I.r}</button></div>
 <div class="wk g7" aria-hidden="true">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((x) => `<span>${x}</span>`).join('')}</div><div class="blocks">${html}</div></div></div>
-<section class="dayp"><div class="row"><h2>${V.sel === today ? 'Today, ' : ''}${L.fmtDate(V.sel, { weekday: 'short', month: 'short', day: 'numeric' })}</h2><span class="st">${t ? L.hm(t) + ' saved' : 'No hours yet'}</span></div>${three('r', 'Type hours')}${day.map((x) => shiftRow(Object.assign({ d: V.sel }, x), shiftTime(x))).join('')}<p style="text-align:right"><button class="link" data-act="go" data-v="settings">${I.gear}&nbsp;Backup and settings</button></p></section>${nav('cal')}`;
+<section class="dayp"><div class="row"><h2>${V.sel === today ? 'Today, ' : ''}${L.fmtDate(V.sel, { weekday: 'short', month: 'short', day: 'numeric' })}</h2><span class="st">${t ? L.hm(t) + ' saved' : 'No hours yet'}</span></div>${three('r', 'Type hours')}${day.map((x) => shiftRow(Object.assign({ d: V.sel }, x), shiftTime(x) + (x.photo ? ', photo saved' : ''))).join('')}<p style="text-align:right"><button class="link" data-act="go" data-v="settings">${I.gear}&nbsp;Backup and settings</button></p></section>${nav('cal')}`;
     },
     hist: () => {
       let html = '', yr = '';
@@ -78,7 +78,7 @@ ${backupCard()}${wageCard()}<div class="month"><button class="ib" data-act="mont
       return `<div class="hero" style="padding:calc(10px + var(--t)) 8px 18px"><div class="top" style="gap:0"><button class="ib" data-act="period" data-q="${q - 1}" aria-label="Previous pay period">${I.l}</button><h1 style="flex:1;text-align:center;font-size:20px">${L.rangeText(q)}</h1><button class="ib" data-act="period" data-q="${q + 1}" aria-label="Next pay period">${I.r}</button></div><div style="text-align:center"><div style="font-size:42px;font-weight:700;line-height:1.25">${L.hm(s.total)}</div><div style="font-weight:600">${(s.total / 60).toFixed(2)} hours, ${L.money(s.pay)}</div></div>${Art.mouse(st[1] === 'bad' ? 'sad' : 'sit', 56, 'right:20px;bottom:0')}</div>
 <div class="pad"><div class="card row" style="align-items:center"><div><div class="small">Paycheck</div><b class="${st[1]}">${st[0]}</b></div>${stub ? `<button class="plain" data-act="match" data-q="${q}">See the check</button>` : q <= now() ? `<button class="plain" data-act="addpay" data-q="${q}">Add paycheck</button>` : ''}</div>
 ${s.groups.length > 1 ? `<div class="card"><b>Your wage changed in this period</b>${s.groups.map((g) => `<div class="row small" style="line-height:28px"><span>${L.hm(g.m)} at ${L.money(g.w)}</span><b>${L.money(g.m / 60 * g.w)}</b></div>`).join('')}</div>` : ''}
-<h2 style="font-size:18px;margin:16px 0 4px">Shifts</h2>${s.shifts.length ? s.shifts.map((x) => shiftRow(x, `${L.fmtDate(x.d, { weekday: 'long', month: 'short', day: 'numeric' })}<br><span class="muted">${shiftTime(x)}${x.photo ? ', receipt saved' : ''}</span>`)).join('') : '<p>No hours in this pay period.</p>'}<p style="margin-top:8px"><button class="link" data-act="opencal" data-q="${q}">Open in calendar${I.r}</button></p></div>${nav('hist')}`;
+<h2 style="font-size:18px;margin:16px 0 4px">Shifts</h2>${s.shifts.length ? s.shifts.map((x) => shiftRow(x, `${L.fmtDate(x.d, { weekday: 'long', month: 'short', day: 'numeric' })}<br><span class="muted">${shiftTime(x)}${x.photo ? ', photo saved' : ''}</span>`)).join('') : '<p>No hours in this pay period.</p>'}<p style="margin-top:8px"><button class="link" data-act="opencal" data-q="${q}">Open in calendar${I.r}</button></p></div>${nav('hist')}`;
     },
     pay: () => {
       const q = V.q, s = sum(q), stub = S.stubs[q], w = L.rateOn(S.rates, 'w', today);
@@ -125,8 +125,20 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
   let E = null; // shift or rate being edited
   const typeSheet = (d, id) => {
     const x = id && (S.days[d] || []).find((i) => i.id === id); E = { d, id: x ? id : null, photo: x && x.photo, s: x && x.s, e: x && x.e };
-    openSheet(`${Art.mouse('peek', 58, 'right:28px;top:-43px')}<h2>${L.fmtDate(d, { weekday: 'long', month: 'short', day: 'numeric' })}</h2><div class="scroll"><div id="simg"></div><p style="margin-bottom:8px">How long did you work?</p><div class="two">${hmFields(x ? x.m : null)}</div>${x && x.s ? `<p class="small" style="margin-top:8px">Saved from ${x.s} to ${x.e}</p>` : ''}${x ? `<label>Date<input type="date" id="td" value="${d}"></label>` : ''}<p class="err" id="ferr"></p><div class="two"><button class="ghost" data-act="close">Cancel</button><button class="big" data-act="saves" id="sv1">Save</button></div>${x ? '<button class="plain danger" style="width:100%;margin-top:6px" data-act="del">Remove this shift</button>' : ''}</div>`);
-    tickType(); if (E.photo && !memoryOnly) Store.photo(E.photo).then((p) => { if (p && $('simg')) { const u = URL.createObjectURL(new Blob([p.buf], { type: p.type })); $('simg').innerHTML = `<img class="shot" alt="Receipt for this shift" src="${u}">`; $('simg').firstChild.onload = () => URL.revokeObjectURL(u); } }).catch(() => {});
+    openSheet(`${Art.mouse('peek', 58, 'right:28px;top:-43px')}<h2>${L.fmtDate(d, { weekday: 'long', month: 'short', day: 'numeric' })}</h2><div class="scroll"><p style="margin-bottom:8px">How long did you work?</p><div class="two">${hmFields(x ? x.m : null)}</div>${x && x.s ? `<p class="small" style="margin-top:8px">Saved from ${x.s} to ${x.e}</p>` : ''}${x ? `<label>Date<input type="date" id="td" value="${d}"></label>` : ''}${memoryOnly ? '' : '<div id="simg" style="margin-top:14px"></div>'}<p class="err" id="ferr"></p><div class="two"><button class="ghost" data-act="close">Cancel</button><button class="big" data-act="saves" id="sv1">Save</button></div>${x ? '<button class="plain danger" style="width:100%;margin-top:6px" data-act="del">Remove this shift</button>' : ''}</div>`);
+    tickType(); showProof(); const e = E;
+    if (E.photo && !memoryOnly) Store.photo(E.photo).then((p) => { if (p && E === e && !e.touched) { e.shown = p; showProof(); } }).catch(() => {});
+  };
+  /* a photo kept as proof: it is saved with the shift and never read */
+  const showProof = () => {
+    const b = $('simg'); if (!b) return; const p = E.shown;
+    b.innerHTML = p ? `<b>Photo proof</b><button data-act="zoom" aria-label="Make the photo bigger or smaller" style="display:block;width:100%;margin-top:6px"><img class="shot" alt="Photo proof for this shift" style="margin:0"></button><div class="row" style="justify-content:center;gap:28px;margin-top:4px"><button class="plain" data-act="a-up">Change photo</button><button class="plain danger" data-act="a-off">Remove photo</button></div>` : '<b>Add a photo as proof</b> <span class="small">(optional)</span><div class="two" style="margin-top:6px"><button class="ghost" data-act="a-cam">Take photo</button><button class="ghost" data-act="a-up">Gallery</button></div>';
+    if (p) { const u = URL.createObjectURL(new Blob([p.buf], { type: p.type })), i = b.querySelector('img'); i.onload = () => URL.revokeObjectURL(u); i.src = u; }
+  };
+  const gotProof = async (file) => {
+    const e = E; let p; err('');
+    try { const b = await Reader.shrink(file); p = { type: b.type, buf: await b.arrayBuffer() }; } catch (x) { if (E === e && $('ferr')) err("That file isn't a photo I can open."); return; }
+    if (E !== e || !$('simg')) return; e.touched = true; e.shown = e.add = p; showProof();
   };
   /* hours and minutes boxes: 6 becomes 06, and the cursor moves on by itself */
   const hmFields = (m) => `<label>Hours<input id="th" class="hm" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="00" value="${m ? pad2(Math.floor(m / 60)) : ''}"></label><label>Minutes<input id="tm" class="hm" inputmode="numeric" maxlength="2" autocomplete="off" placeholder="00" value="${m ? pad2(m % 60) : ''}"></label>`;
@@ -223,12 +235,14 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
     editp: () => typeStub(V.q, S.stubs[V.q], 'Change any number, then compare again.'), edit: (b) => typeSheet(b.dataset.d, b.dataset.id), stop: () => { busy++; closeSheet(); }, close: closeSheet, yes: () => answer && answer(true), no: () => answer && answer(false),
     rate: (b) => rateSheet(b.dataset.i === undefined ? -1 : +b.dataset.i),
     setup: async () => { const w = L.num($('sw').value); if (!goodRate(w)) { $('serr').textContent = 'Please enter your hourly wage, like 17.25.'; return; } if (await change((s) => { s.rates = [{ k: 'w', v: w, d: '2026-01-01' }]; s.setup = true; })) { try { navigator.storage.persist(); } catch (e) { /* fine */ } V.view = 'cal'; render(); } },
+    'a-cam': () => open('cam', gotProof), 'a-up': () => open('gal', gotProof), 'a-off': () => { E.touched = true; E.shown = E.add = null; showProof(); }, zoom: (b) => b.firstChild.classList.toggle('full-shot'),
     saves: async () => {
       const m = typed(), d = $('td') ? $('td').value : E.d, bad = badTime(m); if (bad) return err(bad); if (!L.validISO(d)) return err('Please choose a date.');
-      const e = E, keep = e.s && L.between(e.s, e.e) === m, x = { id: e.id || uid(), s: keep ? e.s : null, e: keep ? e.e : null, m, photo: e.photo || null };
-      if (await change((s) => { if (e.id) drop(s, e.d, e.id); put(s, d, x); })) { if (V.view === 'cal') { V.sel = d; V.month = d.slice(0, 7); } closeSheet(); render(true); toast('Saved ' + L.hm(m) + '.'); }
+      const e = E, keep = e.s && L.between(e.s, e.e) === m, x = { id: e.id || uid(), s: keep ? e.s : null, e: keep ? e.e : null, m, photo: e.photo || null }, old = e.touched ? e.photo : null;
+      if (e.touched) x.photo = e.add ? uid() : null;
+      if (await change((s) => { if (e.id) drop(s, e.d, e.id); put(s, d, x); }, e.add ? { id: x.photo, data: e.add } : null)) { if (old) Store.dropPhoto(old).catch(() => {}); if (V.view === 'cal') { V.sel = d; V.month = d.slice(0, 7); } closeSheet(); render(true); toast('Saved ' + L.hm(m) + '.'); }
     },
-    del: async () => { const e = E; if (!(await ask('Remove this shift?', 'The hours and the receipt photo will be deleted.', 'Remove', true))) return; if (await change((s) => drop(s, e.d, e.id))) { if (e.photo && !memoryOnly) Store.dropPhoto(e.photo).catch(() => {}); render(true); toast('Removed.'); } },
+    del: async () => { const e = E; if (!(await ask('Remove this shift?', 'The hours and any photo will be deleted.', 'Remove', true))) return; if (await change((s) => drop(s, e.d, e.id))) { if (e.photo && !memoryOnly) Store.dropPhoto(e.photo).catch(() => {}); render(true); toast('Removed.'); } },
     saver: async () => {
       const m = typed(), bad = badTime(m), keep = F.s && L.between(F.s, F.e) === m; if (!L.validISO(F.d)) return err('Please choose the date.'); if (bad) return err(bad);
       const same = F.s && (S.days[F.d] || []).find((x) => x.s === F.s && x.e === F.e), pid = F.data && !memoryOnly ? uid() : null, d = F.d, old = same && same.photo;
