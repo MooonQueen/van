@@ -145,9 +145,8 @@
   const backupDue = (st, today) => {
     const ds = Object.keys(st.days).filter((d) => st.days[d].length); if (!ds.length) return false;
     const now = periodOf(today), last = st.backup || null;
-    const ended = ds.some((d) => periodOf(d) < now) && (!last || periodOf(last.day) < now);
-    const paid = Object.values(st.stubs || {}).some((s) => s.at && (!last || s.at > last.at));
-    return ended || paid;
+    /* once per pay period: when one with hours has ended and nothing was saved since */
+    return ds.some((d) => periodOf(d) < now) && (!last || periodOf(last.day) < now);
   };
   const wageCheckDue = (st, today) => {
     const y = today.slice(0, 4), md = today.slice(5);

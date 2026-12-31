@@ -101,7 +101,7 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
 <button class="big gap" data-act="rate">Change my wage</button><p class="muted" style="margin:8px 0 14px">You choose the day the new wage starts. Days before that keep the old wage.</p>
 <section class="card"><h2>All my wages</h2>${l.map(([r, i], n) => `<button class="shift" data-act="rate" data-i="${i}"><span><b>${L.money(r.v)} an hour</b><br><span class="small">${when(n)}</span></span><strong>${I.pen}</strong></button>`).reverse().join('')}<p class="small">Tap one only to fix a mistake.</p></section></div>`;
     },
-    settings: () => `<div class="hero" style="padding-bottom:14px">${head('Backup and settings', 'back')}</div>${backupCard()}<div class="pad"><section class="card"><h2>Backup</h2><p class="small" style="margin:4px 0 10px">${S.backup ? 'Last backup: ' + L.fmtDate(S.backup.day, { month: 'long', day: 'numeric', year: 'numeric' }) + '.' : 'No backup yet.'} The file holds your hours, pay and receipt photos, so keep it somewhere private, like your own cloud folder.</p><button class="big" style="background:var(--hero);color:#fff" data-act="backup">Back it up</button><p style="text-align:center;margin-top:6px"><button class="plain" data-act="restore">Restore from a backup file</button></p></section>
+    settings: () => `<div class="hero" style="padding-bottom:14px">${head('Backup and settings', 'back')}</div>${backupCard()}<div class="pad"><section class="card"><h2>Backup</h2><p class="small" style="margin:4px 0 10px">${S.backup ? 'Last backup: ' + L.fmtDate(S.backup.day, { month: 'long', day: 'numeric', year: 'numeric' }) + '.' : 'No backup yet.'} The file holds your hours, pay and receipt photos, so keep it private. ${ONE}</p>${same ? `<p class="small" style="margin:0 0 10px">Van replaces the same file every time: <b>${esc(same.name)}</b></p>` : ''}<button class="big" style="background:var(--hero);color:#fff" data-act="backup">Back it up</button><p style="text-align:center;margin-top:6px">${same ? '<button class="plain" data-act="newplace">Keep it in another place</button><br>' : ''}<button class="plain" data-act="restore">Restore from a backup file</button></p></section>
 <section class="card"><h2>Put Van on your home screen</h2><p class="small" style="margin-top:4px">Do this once. It opens like an app, and your phone is less likely to clear your hours. If you already added hours in the browser, back up first, then restore the file in the new icon.</p>${install ? '<button class="big gap" style="background:var(--hero);color:#fff" data-act="install">Add to home screen</button>' : ''}<ol class="steps"><li><b>iPhone:</b> in Safari, tap Share, then Add to Home Screen.</li><li><b>Android:</b> in Chrome, tap the three dots, then Add to Home screen.</li></ol></section>
 <section class="card"><h2>Privacy</h2><p class="small" style="margin-top:4px">Photos are read on this phone. Van has no accounts and sends your hours, pay and photos nowhere. Nobody else can see them, including the person who shared Van with you.</p><p><button class="plain danger" data-act="erase" style="color:var(--red)">Erase everything on this phone</button></p></section><p class="muted gap">Van is a personal project, not made or approved by any employer. Its numbers help you check your pay, and are not legal advice.</p></div>`,
     receipt: () => {
@@ -254,19 +254,45 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
   /* ---- backup ---- */
   const b64 = (buf) => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(new Blob([buf])); });
   const unb64 = (s) => { const b = atob(s), a = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a.buffer; };
-  let ready = null;
+  const NAME = 'Van backup.json', ONE = 'Each backup holds everything, so you only ever need the newest file.';
+  const iphone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const canPick = () => !!window.showSaveFilePicker && !memoryOnly;
+  let ready = null, same = null; // same: the one file this phone writes over, where the browser allows it
+  const build = async () => {
+    const photos = []; if (!memoryOnly) for (const id of await Store.photoIds()) { const p = await Store.photo(id); if (p) photos.push({ id, type: p.type, b64: await b64(p.buf) }); }
+    return new File([JSON.stringify({ app: 'van', v: 1, made: today, state: S, photos })], NAME, { type: 'application/json' });
+  };
+  const saving = () => openSheet('<h2 style="padding:0">Saving your backup</h2><p>One moment.</p>');
+  /* write over the chosen file, then read it back to be sure */
+  const writeTo = async (h) => {
+    const f = await build(), w = await h.createWritable(); await w.write(f); await w.close();
+    const back = await (await h.getFile()).text(); if (back !== await f.text()) throw new Error('different');
+  };
+  const pickFile = async () => {
+    let h; try { h = await window.showSaveFilePicker({ suggestedName: NAME, types: [{ description: 'Van backup', accept: { 'application/json': ['.json'] } }] }); } catch (e) { if (e && e.name === 'AbortError') return; return shareBackup(); }
+    saving(); try { await writeTo(h); } catch (e) { return pickIntro('That place did not keep the file. Please choose another folder.'); }
+    same = h; try { await Store.keep('file', h); } catch (e) { /* it will ask again next time */ } await backedUp('Backed up. Next time, Van replaces this same file.');
+  };
+  const pickIntro = (problem) => openSheet(`${Art.mouse('peek', 58, 'right:28px;top:-43px')}<h2>Choose where to keep it</h2>${problem ? `<p class="err">${problem}</p>` : ''}<p style="margin-bottom:14px">You do this once. After that, Van replaces the same file every time, so you never get a pile of files. If you can, pick a place that is not only on this phone, like Google Drive. The file contains your pay, so keep it private.</p><button class="big" data-act="pickfile">Choose a folder</button><button class="plain" style="width:100%;margin-top:6px" data-act="sharebackup">Save it another way</button><button class="plain" style="width:100%" data-act="close">Not now</button>`);
+  const replaceSame = async () => {
+    try { if (await same.requestPermission({ mode: 'readwrite' }) !== 'granted') { toast('Not backed up. Tap Allow so Van can replace its file.'); return; } saving(); await writeTo(same); } catch (e) { same = null; Store.keep('file', null).catch(() => {}); return pickIntro('Van could not open your last backup file. It may have been moved or deleted.'); }
+    await backedUp('Backed up. Your old file was replaced.');
+  };
   const makeBackup = async () => {
     if (trial) return openSheet(`${Art.mouse('peek', 58, 'right:28px;top:-43px')}<h2>This is the practice copy</h2><p style="margin-bottom:14px">In the real app, this button saves a backup file with your hours and photos. Practice copies can't save files.</p><button class="big" data-act="close">Got it</button>`);
+    if (canPick()) return same ? replaceSame() : pickIntro();
+    return shareBackup();
+  };
+  const shareBackup = async () => {
     openSheet('<h2 style="padding:0">Preparing your backup</h2><p>One moment.</p>');
     try {
-      const photos = []; if (!memoryOnly) for (const id of await Store.photoIds()) { const p = await Store.photo(id); if (p) photos.push({ id, type: p.type, b64: await b64(p.buf) }); }
-      ready = new File([JSON.stringify({ app: 'van', v: 1, made: today, state: S, photos })], `van-backup-${today}.json`, { type: 'application/json' });
+      ready = await build();
     } catch (e) { closeSheet(); toast('The backup could not be made. Please try again.'); return; }
     let can = false; try { can = !!(navigator.canShare && navigator.canShare({ files: [ready] })); } catch (e) { /* no sharing */ }
-    openSheet(`${Art.mouse('peek', 58, 'right:28px;top:-43px')}<h2>Your backup is ready</h2><p style="margin-bottom:14px">Save it somewhere that is not only on this phone, like iCloud Drive or Google Drive. It contains your pay, so keep it private.</p>${can ? '<button class="big" data-act="share">Choose where to save it</button><button class="plain" style="width:100%;margin-top:6px" data-act="down">Download it instead</button>' : '<button class="big" data-act="down">Download the backup</button>'}<button class="plain" style="width:100%" data-act="close">Not now</button>`);
+    openSheet(`${Art.mouse('peek', 58, 'right:28px;top:-43px')}<h2>Your backup is ready</h2>${can && iphone ? '<ol class="steps" style="margin-bottom:12px"><li>Tap the button below, then <b>Save to Files</b>.</li><li>Choose <b>iCloud Drive</b>, and use the same folder every time.</li><li>If your iPhone says the file already exists, tap <b>Replace</b>.</li></ol>' : can ? '<p style="margin-bottom:12px">Choose an app that keeps files, like Files or Google Drive, and replace the old file if it asks.</p>' : '<p style="margin-bottom:12px">It goes to your Downloads. Your phone may keep the old file too, and you can delete that one.</p>'}<p class="small" style="margin-bottom:14px">${ONE} It contains your pay, so keep it private.</p>${can ? '<button class="big" data-act="share">Save my backup</button><button class="plain" style="width:100%;margin-top:6px" data-act="down">Download it instead</button>' : '<button class="big" data-act="down">Download the backup</button>'}<button class="plain" style="width:100%" data-act="close">Not now</button>`);
   };
-  const backedUp = async () => { await change((s) => { s.backup = { day: today, at: Date.now() }; }); ready = null; closeSheet(); render(true); toast('Backed up. The mice are happy.'); };
-  const askSaved = () => openSheet('<h2 style="padding:0">Did the file save?</h2><p style="margin-bottom:16px">Look for a file whose name starts with van-backup.</p><div class="two"><button class="ghost" data-act="close">No</button><button class="big" data-act="didsave">Yes, it saved</button></div>');
+  const backedUp = async (say) => { await change((s) => { s.backup = { day: today, at: Date.now() }; }); ready = null; closeSheet(); render(true); toast(say || 'Backed up. The mice are happy.'); };
+  const askSaved = () => openSheet('<h2 style="padding:0">Did the file save?</h2><p style="margin-bottom:16px">Only say yes if you can find the file named Van backup. If you picked a chat or another app, it may not have kept a file.</p><div class="two"><button class="ghost" data-act="close">No</button><button class="big" data-act="didsave">Yes, it saved</button></div>');
   const restore = async (file) => {
     let o; try { o = JSON.parse(await file.text()); } catch (e) { o = null; }
     if (!L.checkBackup(o)) return toast("That isn't a Van backup file.");
@@ -331,11 +357,11 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
       if (await change((s) => { s.rates = s.rates.filter((r, i) => i !== e.i && !(r.k === e.k && r.d === d)).concat([{ k: e.k, v, d }]); })) { closeSheet(); render(true); toast(e.first ? 'Saved.' : 'Saved. Earlier days keep their old wage.'); }
     },
     delc: async () => { const i = E.i; if (await change((s) => { s.rates.splice(i, 1); })) { closeSheet(); render(true); toast('Removed.'); } },
-    wageok: async () => { await change((s) => { s.wageSeen = today.slice(0, 4); }); render(true); }, backup: makeBackup, didsave: backedUp,
+    wageok: async () => { await change((s) => { s.wageSeen = today.slice(0, 4); }); render(true); }, backup: makeBackup, didsave: () => backedUp(), pickfile: pickFile, sharebackup: shareBackup, newplace: () => pickIntro(),
     share: async () => { try { await navigator.share({ files: [ready] }); askSaved(); } catch (e) { if (e && e.name !== 'AbortError') act.down(); } },
     down: () => { const u = URL.createObjectURL(ready), a = document.createElement('a'); a.href = u; a.download = ready.name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); askSaved(); },
     restore: () => open('bak', restore), install: async () => { if (install) { install.prompt(); install = null; render(true); } },
-    erase: async () => { if (!(await ask('Erase everything?', 'All hours, paychecks and photos in Van on this phone will be deleted. Without a backup file, they cannot come back.', 'Erase', true))) return; try { if (!memoryOnly) await Store.replace(fresh(), []); S = fresh(); render(); } catch (e) { toast('It could not be erased. Please try again.'); } },
+    erase: async () => { if (!(await ask('Erase everything?', 'All hours, paychecks and photos in Van on this phone will be deleted. Without a backup file, they cannot come back.', 'Erase', true))) return; try { if (!memoryOnly) { await Store.replace(fresh(), []); await Store.keep('file', null); } same = null; S = fresh(); render(); } catch (e) { toast('It could not be erased. Please try again.'); } },
     squeak: (b) => { play('mouse'); hop(b); if (b.classList.contains('asleep')) { b.classList.add('awake'); setTimeout(() => b.classList.remove('awake'), 2600); } }, cup: (b) => { play('cup'); hop(b); shut(b.querySelector('.face'), 160); },
   };
   const hop = (b) => { b.classList.remove('hop'); void b.offsetWidth; b.classList.add('hop'); };
@@ -353,6 +379,7 @@ ${past.length ? `<section class="card"><h2>Past paychecks</h2>${past.map((i) => 
   document.addEventListener('visibilitychange', async () => { if (document.hidden) return; const d = L.todayISO(), moved = d !== today; if (moved) { if (V.sel === today) { V.sel = d; V.month = d.slice(0, 7); } today = d; } if (V.view === 'receipt' || V.view === 'stub' || V.view === 'setup' || sheet.innerHTML || working) return; try { if (!memoryOnly) await load(); } catch (e) { /* keep what we have */ } render(true); });
 
   try { await Store.open(); await load(); } catch (e) { memoryOnly = true; }
+  if (canPick()) try { same = await Store.kept('file') || null; } catch (e) { /* choose again */ }
   if (memoryOnly && !trial) toast('This browser is not letting Van save. Try opening the link in Safari or Chrome, not in private mode.');
   try { history.replaceState(V, ''); } catch (e) { /* framed */ }
   if (!memoryOnly) try { const used = new Set(Object.values(S.days).flat().map((x) => x.photo)); (await Store.photoIds()).forEach((id) => { if (!used.has(id)) Store.dropPhoto(id).catch(() => {}); }); } catch (e) { /* tidy up next time */ }

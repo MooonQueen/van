@@ -8,6 +8,8 @@
     open, ready: () => !!db,
     load: () => run('kv', 'readonly', (t) => t.objectStore('kv').get('state')),
     save: (s, photo) => run(['kv', 'photos'], 'readwrite', (t) => { if (photo) t.objectStore('photos').put(photo.data, photo.id); return t.objectStore('kv').put(s, 'state'); }),
+    keep: (k, v) => run('kv', 'readwrite', (t) => v ? t.objectStore('kv').put(v, k) : t.objectStore('kv').delete(k)),
+    kept: (k) => run('kv', 'readonly', (t) => t.objectStore('kv').get(k)),
     photo: (id) => run('photos', 'readonly', (t) => t.objectStore('photos').get(id)),
     dropPhoto: (id) => run('photos', 'readwrite', (t) => t.objectStore('photos').delete(id)),
     photoIds: () => run('photos', 'readonly', (t) => t.objectStore('photos').getAllKeys()),
