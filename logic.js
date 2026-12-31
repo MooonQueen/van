@@ -40,6 +40,11 @@
     return v;
   };
   const dayMins = (days, iso) => (days[iso] || []).reduce((t, x) => t + x.m, 0);
+  /* a shift with a forgotten clock time, as hours typed plus or minus an amount. Its real total m never changes. */
+  const forgot = (x) => {
+    if (!x.f) return { base: x.m, k: null, a: null }; const k = x.f.k, g = x.f.c == null ? 0 : x.m - x.f.c;
+    return (k === 'in' && g > 0) || (k === 'out' && g < 0) ? { base: x.f.c, k, a: Math.abs(g) } : { base: x.m, k, a: null };
+  };
   const periodSum = (days, rates, q) => {
     const groups = [], shifts = []; let total = 0; const weeks = [0, 0];
     periodDays(q).forEach((iso, i) => {
@@ -94,6 +99,12 @@
     const due = split ? sum.pay - 1 : stub.rate != null ? stub.hours * stub.rate - 0.1 : 0, own = sum.groups.map((g) => g.w);
     const less = (!ok && diff > 0) || (stub.rate != null && own.length && stub.rate < Math.min(...own) - 0.005) || (stub.regular != null && ok && stub.regular < due);
     out.mood = out.empty ? 'calm' : less ? 'sad' : 'smile';
+    /* in words: exact, under or over, and by how much. With overtime the money is judged by hours only. */
+    const got = stub.overtime > 0 ? null : stub.regular != null ? stub.regular : stub.rate != null ? stub.hours * stub.rate : null, net = got === null ? (ok ? 0 : diff * avg) : sum.pay - got;
+    const more = !ok || (stub.rate != null && own.length && stub.rate > Math.max(...own) + 0.005) || net < -1;
+    out.paid = out.empty ? 'empty' : less ? 'under' : more ? 'over' : out.allGood ? 'exact' : 'check';
+    out.by = out.paid === 'under' && net > 0.005 ? r2(net) : out.paid === 'over' && net < -0.005 ? r2(-net) : null;
+    if (((out.paid === 'under' && net < -0.005) || (out.paid === 'over' && net > 0.005)) && got !== null) out.paid = 'check';
     return out;
   };
 
@@ -153,6 +164,6 @@
     return md >= '04-24' && md <= '05-31' && st.wageSeen !== y && !st.rates.some((r) => r.k === 'w' && r.d >= y + '-04-24');
   };
 
-  const api = { toDay, toISO, todayISO, validISO, weekday, periodOf, periodStart, periodEnd, periodDays, fmtDate, rangeText, hm, hmShort, mins, between, r2, money, num, rateOn, dayMins, periodSum, holidays, holidaysIn, compare, parseReceipt, parseStub, checkBackup, backupDue, wageCheckDue };
+  const api = { toDay, toISO, todayISO, validISO, weekday, periodOf, periodStart, periodEnd, periodDays, fmtDate, rangeText, hm, hmShort, mins, between, r2, money, num, rateOn, dayMins, forgot, periodSum, holidays, holidaysIn, compare, parseReceipt, parseStub, checkBackup, backupDue, wageCheckDue };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.L = api;
 })(typeof self !== 'undefined' ? self : this);
